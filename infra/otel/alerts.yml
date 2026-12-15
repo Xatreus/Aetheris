@@ -1,0 +1,26 @@
+groups:
+  - name: aetheris-pilot
+    rules:
+      - alert: AetherisUnavailable
+        expr: up{job=~"control-plane|collector"} == 0
+        for: 2m
+        annotations:
+          summary: "Check readiness and storage before promoting any release."
+      - alert: AetherisQueuePressure
+        expr: otelcol_exporter_queue_size / otelcol_exporter_queue_capacity > 0.8
+        for: 2m
+        annotations:
+          summary: "Confirm the OTLP receiver and remaining spool space."
+      - alert: AetherisLostData
+        expr: sum(increase({__name__=~"otelcol_exporter_(enqueue_failed|send_failed)_metric_points(_total)?"}[5m])) > 0
+        annotations:
+          summary: "Treat the affected window as incomplete until delivery is verified."
+      - alert: AetherisUnknownCanary
+        expr: increase(aetheris_canary_windows_total{status="inconclusive"}[15m]) >= 2
+        annotations:
+          summary: "Inspect freshness, sample count and release labels."
+      - alert: AetherisHighSeriesCount
+        expr: prometheus_tsdb_head_series > 50000
+        for: 5m
+        annotations:
+          summary: "Review active deployments and operation labels."

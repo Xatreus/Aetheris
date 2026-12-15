@@ -1,38 +1,21 @@
-# SLOs and error budgets
+# Availability and burn rates
 
-Aetheris now includes a deterministic availability-SLO evaluator. It accepts a caller-supplied aggregate window and computes observed availability, allowed failures, error-budget consumption, remaining budget, and burn rate.
-
-## Endpoint
-
-`POST /v1/slo/evaluate`
-
-Example:
+`POST /v1/slo/evaluate` is a standalone simulation over one caller-supplied aggregate. It requires positive traffic and a target strictly between zero and one. Example
 
 ```json
 {
-  "service": "checkout-agent",
+  "service": "support",
   "window_hours": 24,
-  "total_requests": 100000,
-  "failed_requests": 10,
-  "target_availability": 0.999
+  "total_requests": 10000,
+  "failed_requests": 1,
+  "target_availability": 0.9999
 }
 ```
 
-The response includes:
-- observed availability and error rate;
-- the allowed error rate and number of failures for the target;
-- budget consumption and remaining percentage;
-- burn rate (observed error rate divided by the SLO's allowed error rate);
-- a deterministic status: `healthy`, `at_risk`, or `breached`.
+Allowed failures equal total requests times one minus the target availability. The comparison uses decimal arithmetic before display rounding. Failures strictly above the allowance breach the budget. Using at least 80% of it without exceeding it is at risk. At exactly one failure in the example the full budget is consumed and the outcome is `at_risk`.
 
-## Decision semantics
+Observed error rate divided by allowed error rate gives burn rate. A second warning at 2× over the same window would be unreachable because it already implies a breach.
 
-- `breached`: observed failures exceed the error budget calculated for the supplied window.
-- `at_risk`: the burn rate is at least 2x, or 20% or less of the budget remains.
-- `healthy`: neither condition above applies.
+`POST /v2/decisions/{id}/canary` measures actual request counters over five minutes. It also reports an hourly rate where every request series has at least 660 samples at the expected five-second cadence. Sustained burn of at least 14.4× in both windows flags review. This initial threshold needs calibration for each service. A shorter history leaves the hourly field absent. Do not treat its absence as a long-window pass.
 
-These thresholds are starter defaults, not universal SRE policy. A real service should define its SLO window, aggregation rules, alert windows, and release policy based on its user journeys and reliability objectives.
-
-## Important limitations
-
-This endpoint evaluates one aggregate measurement window; it does not yet ingest raw telemetry or maintain rolling windows. Its `allowed_failures` is a fractional expected budget derived from the target and request count, so a breach is evaluated against the exact mathematical threshold rather than a rounded integer. It is not a substitute for multi-window, multi-burn-rate alerting or a full SRE implementation.
+The canary is a point-in-time review. Schedule repeated measurement through your deployment system if needed. A five-minute estimate has no authority over the full SLO accounting period. See [Google SRE guidance](https://sre.google/workbook/alerting-on-slos/) for multiwindow alerts and low-traffic tradeoffs.

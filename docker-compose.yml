@@ -1,34 +1,61 @@
+# Local demonstration only. Externally reachable listeners are bound to loopback.
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     environment:
       POSTGRES_DB: sightline
       POSTGRES_USER: sightline
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only-change-me}
-    ports: ["5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sightline -d sightline"]
-      interval: 5s
+      interval: 3s
       timeout: 3s
-      retries: 10
+      retries: 20
     volumes: ["postgres_data:/var/lib/postgresql/data"]
   control-plane:
+    image: aetheris-control-plane:local
+    pull_policy: build
     build: ./apps/control-plane
     environment:
       DATABASE_URL: postgresql+psycopg://sightline:${POSTGRES_PASSWORD:-local-dev-only-change-me}@postgres:5432/sightline
-    ports: ["8000:8000"]
+      AETHERIS_PROMETHEUS_URL: http://prometheus:9090
+    ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}
-  phoenix:
-    image: arizephoenix/phoenix:latest
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready',timeout=2)"]
+      interval: 4s
+      timeout: 4s
+      retries: 20
+    read_only: true
+    cap_drop: [ALL]
+  prometheus:
     profiles: [observability]
-    ports: ["6006:6006", "4317:4317"]
+    image: prom/prometheus:v3.7.3@sha256:49214755b6153f90a597adcbff0252cc61069f8ab69ce8411285cd4a560e8038
+    command: ["--web.enable-otlp-receiver","--storage.tsdb.path=/prometheus","--storage.tsdb.retention.time=15d","--config.file=/etc/prometheus/prometheus.yml"]
+    volumes:
+      - metrics_data:/prometheus
+      - ./infra/otel/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/otel/alerts.yml:/etc/prometheus/alerts.yml:ro
+  queue-init:
+    profiles: [observability]
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    user: "0:0"
+    entrypoint: ["chown","10001:10001","/queue"]
+    volumes: ["collector_queue:/queue"]
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.116.0
+    image: otel/opentelemetry-collector-contrib:0.139.0@sha256:faf125d656fa47cea568b2f3b4494efd2525083bc75c1e96038bc23f05cd68fd
     profiles: [observability]
+    user: "10001:10001"
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
-    volumes: ["./infra/otel/collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
-    ports: ["4318:4318", "4319:4317"]
-    depends_on: [phoenix]
+    volumes:
+      - ./infra/otel/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - collector_queue:/queue
+    ports: ["127.0.0.1:4318:4318","127.0.0.1:4319:4317"]
+    depends_on:
+      queue-init: {condition: service_completed_successfully}
+      prometheus: {condition: service_started}
 volumes:
   postgres_data: {}
+  metrics_data: {}
+  collector_queue: {}

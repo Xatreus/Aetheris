@@ -1,22 +1,29 @@
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .security import LABEL
+
+Label = Annotated[str, Field(pattern=LABEL)]
+Hash = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
 
 
 class ReliabilityEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    service: str = Field(min_length=1, max_length=120)
-    environment: str = Field(default="development", max_length=40)
-    version: str = Field(min_length=1, max_length=80)
+    service: Label
+    environment: Label = "development"
+    version: Label
     event_type: Literal["request", "tool_call", "evaluation", "error", "custom"]
     latency_ms: float | None = Field(default=None, ge=0, le=3600000)
     success: bool | None = None
     evaluation_score: float | None = Field(default=None, ge=0, le=1)
-    trace_id: str | None = Field(default=None, max_length=64)
-    attributes: dict[str, str | int | float | bool] = Field(default_factory=dict)
-    occurred_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    trace_id: Label | None = None
+    attributes: dict[Literal["provider", "region", "tool_name", "error_type"], Label] = Field(
+        default_factory=dict
+    )
+    occurred_at: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class ReleaseMetrics(BaseModel):
@@ -25,15 +32,15 @@ class ReleaseMetrics(BaseModel):
     p95_latency_ms: float = Field(ge=0, le=3600000)
     error_rate: float = Field(ge=0, le=1)
     evaluation_score: float = Field(ge=0, le=1)
-    sample_size: int = Field(default=100, ge=1, le=10000000)
+    sample_size: int = Field(ge=1, le=10000000)
 
 
 class ReleaseEvaluationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    service: str = Field(min_length=1, max_length=120)
-    candidate_version: str = Field(min_length=1, max_length=80)
-    baseline_version: str = Field(min_length=1, max_length=80)
+    service: Label
+    candidate_version: Label
+    baseline_version: Label
     metrics: ReleaseMetrics
 
 
@@ -56,7 +63,68 @@ class CheckResult(BaseModel):
 class InvestigationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    service: str = Field(min_length=1, max_length=120)
-    version: str = Field(min_length=1, max_length=80)
-    symptoms: list[str] = Field(min_length=1, max_length=20)
-    evidence: list[str] = Field(default_factory=list, max_length=30)
+    service: Label
+    version: Label
+    symptoms: list[Annotated[str, Field(max_length=256)]] = Field(min_length=1, max_length=20)
+    evidence: list[Annotated[str, Field(max_length=256)]] = Field(
+        default_factory=list, max_length=30
+    )
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class Manifest(Strict):
+    service: Label
+    environment: Label
+    version: Label
+    artifact_sha256: Hash
+    workload_sha256: Hash
+    evaluator: Label
+    cases: list[Label] = Field(min_length=1, max_length=10000)
+
+    @field_validator("cases")
+    @classmethod
+    def canonical(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("duplicate cases")
+        return sorted(value)
+
+
+class Observation(Strict):
+    case_id: Label
+    latency_ms: float = Field(ge=0, le=3600000)
+    outcome: Literal["ok", "error", "timeout"]
+    quality: float = Field(ge=0, le=1)
+
+    @model_validator(mode="after")
+    def failed_quality(self):
+        if self.outcome != "ok" and self.quality != 0:
+            raise ValueError("Failures require quality zero")
+        return self
+
+
+class Batch(Strict):
+    results: list[Observation] = Field(min_length=1, max_length=1000)
+
+
+class Pair(Strict):
+    service: Label
+    baseline_run_id: Label
+    candidate_run_id: Label
+
+
+class Limits(Strict):
+    max_p95_ms: int = Field(default=2000, ge=1, le=3600000)
+    max_p95_increase: float = Field(default=0.2, ge=0, le=10)
+    max_error_rate: float = Field(default=0.02, ge=0, lt=1)
+    min_quality: float = Field(default=0.90, gt=0, le=1)
+    min_samples: int = Field(default=30, ge=30, le=10000)
+    max_age_seconds: int = Field(default=86400, ge=60, le=604800)
+    availability_target: float = Field(default=0.999, gt=0, lt=1)
+
+
+class ExceptionNote(Strict):
+    reason: Label
+    valid_for_seconds: int = Field(ge=60, le=86400)

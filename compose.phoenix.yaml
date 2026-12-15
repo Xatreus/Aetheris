@@ -1,0 +1,7 @@
+services:
+  phoenix:
+    image: arizephoenix/phoenix:version-12.9.0@sha256:39f0722eb3e52025fcd768da5680fe09a07e0ed4c15cd10b90f65d3628ac60a2
+    ports: ["127.0.0.1:6006:6006"]
+  otel-collector:
+    command: ["--config=/etc/otelcol-contrib/config.yaml","--config=/phoenix.yaml"]
+    volumes: ["./infra/otel/phoenix.yaml:/phoenix.yaml:ro"]

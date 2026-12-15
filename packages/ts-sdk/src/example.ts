@@ -1,7 +1,7 @@
-import { observeOperation } from "./index.js";
 import { startAetherisTelemetry, stopAetherisTelemetry } from "./telemetry.js";
 
 startAetherisTelemetry();
+const { observeOperation } = await import("./index.js");
 
 try {
   const result = await observeOperation(
