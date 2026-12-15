@@ -11,3 +11,9 @@ dist/
 .terraform/
 terraform.tfstate*
 *.tfvars
+
+*.egg-info/
+build/
+.ruff_cache/
+*.sqlite*
+reports/

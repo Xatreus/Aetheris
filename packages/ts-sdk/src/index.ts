@@ -1,26 +1,10 @@
-import {
-  metrics,
-  SpanStatusCode,
-  trace,
-  type Attributes,
-} from "@opentelemetry/api";
+import { randomUUID } from "node:crypto";
+import { metrics, SpanStatusCode, trace, type Attributes } from "@opentelemetry/api";
 
-const instrumentationVersion = "0.2.0";
-const tracer = trace.getTracer("aetheris-sdk", instrumentationVersion);
-const meter = metrics.getMeter("aetheris-sdk", instrumentationVersion);
-
-const operationCount = meter.createCounter("aetheris.operations", {
-  description: "Number of instrumented application operations",
-});
-const operationErrors = meter.createCounter("aetheris.operation.errors", {
-  description: "Number of failed instrumented application operations",
-});
-const operationDuration = meter.createHistogram("aetheris.operation.duration", {
-  description: "Duration of instrumented application operations",
-  unit: "ms",
-});
-
-const sensitiveAttribute = /(prompt|completion|secret|password|token|authorization|email|phone|body)/i;
+const scope = "aetheris-sdk";
+const version = "0.3.0";
+const instance = randomUUID();
+const label = (s: string) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(s) ? s : "unknown";
 
 export interface ObserveOperationInput {
   service: string;
@@ -30,55 +14,89 @@ export interface ObserveOperationInput {
   attributes?: Record<string, string | number | boolean>;
 }
 
-/** Record a trace and bounded-cardinality metrics around an async operation. */
-export async function observeOperation<T>(
-  input: ObserveOperationInput,
-  operation: () => Promise<T>,
-): Promise<T> {
-  const startedAt = performance.now();
-  const environment = input.environment ?? "development";
-  const metricAttributes: Attributes = {
-    "service.name": input.service,
-    "deployment.environment": environment,
-    "aetheris.operation": input.operation,
+function createInstruments() {
+  const meter = metrics.getMeter(scope, version);
+  return {
+    operations: meter.createCounter("aetheris.operations"),
+    errors: meter.createCounter("aetheris.operation.errors"),
+    duration: meter.createHistogram("aetheris.operation.duration", { unit: "ms" }),
+    requests: meter.createCounter("aetheris_requests"),
+    latency: meter.createHistogram("aetheris_request_duration", { unit: "ms" }),
   };
+}
 
-  return tracer.startActiveSpan(`aetheris.${input.operation}`, async (span) => {
-    const spanAttributes: Attributes = {
-      ...metricAttributes,
-      "service.version": input.version,
-    };
+// Applications can install their own OpenTelemetry providers before the first call.
+let instruments: ReturnType<typeof createInstruments> | undefined;
+let provider: ReturnType<typeof metrics.getMeterProvider> | undefined;
 
-    for (const [key, value] of Object.entries(input.attributes ?? {})) {
-      if (!sensitiveAttribute.test(key)) {
-        spanAttributes[`aetheris.${key}`] = value;
+function current() {
+  const active = metrics.getMeterProvider();
+  if (!instruments || active !== provider) {
+    instruments = createInstruments();
+    provider = active;
+  }
+  return instruments;
+}
+
+async function observe<T>(input: ObserveOperationInput, operation: () => Promise<T>,
+    request: boolean, failedResult?: (result: T) => boolean): Promise<T> {
+  const started = performance.now();
+  const name = label(input.operation);
+  const dimensions: Attributes = {
+    aetheris_service: label(input.service),
+    aetheris_release: label(input.version),
+    aetheris_environment: label(input.environment ?? "development"),
+    aetheris_instance: instance,
+  };
+  const attrs: Attributes = {
+    "service.name": dimensions.aetheris_service,
+    "service.version": dimensions.aetheris_release,
+    "deployment.environment": dimensions.aetheris_environment,
+    "aetheris.operation": name,
+    "aetheris.kind": request ? "request" : "operation",
+  };
+  for (const key of ["provider", "region"]) {
+    const value = input.attributes?.[key];
+    if (typeof value === "string") attrs["aetheris." + key] = label(value);
+  }
+  return trace.getTracer(scope, version).startActiveSpan("aetheris." + name,
+    { attributes: attrs }, async span => {
+      let failed = true;
+      try {
+        const result = await operation();
+        try { failed = failedResult?.(result) ?? false; } catch { failed = true; }
+        return result;
+      } finally {
+        const elapsed = performance.now() - started;
+        // Do not replace a business exception or retry the business operation.
+        try {
+          span.setAttribute("aetheris.success", !failed);
+          span.setAttribute("aetheris.latency_ms", elapsed);
+          span.setStatus({ code: failed ? SpanStatusCode.ERROR : SpanStatusCode.OK });
+          const m = current();
+          if (request) {
+            // Initialize both time series so the first error has a baseline.
+            m.requests.add(failed ? 1 : 0, { ...dimensions, result: "error" });
+            m.requests.add(failed ? 0 : 1, { ...dimensions, result: "ok" });
+            m.latency.record(elapsed, dimensions);
+          } else {
+            const labels = { ...dimensions, aetheris_operation: name };
+            m.operations.add(1, labels);
+            m.duration.record(elapsed, labels);
+            if (failed) m.errors.add(1, labels);
+          }
+        } catch { /* telemetry must not affect the result */ }
+        try { span.end(); } catch { /* isolate external processors */ }
       }
-    }
+    });
+}
 
-    span.setAttributes(spanAttributes);
-    let failed = false;
+export function observeOperation<T>(input: ObserveOperationInput, operation: () => Promise<T>) {
+  return observe(input, operation, false);
+}
 
-    try {
-      const result = await operation();
-      span.setAttribute("aetheris.success", true);
-      span.setStatus({ code: SpanStatusCode.OK });
-      return result;
-    } catch (error) {
-      failed = true;
-      span.setAttribute("aetheris.success", false);
-      span.setAttribute(
-        "aetheris.error_type",
-        error instanceof Error ? error.name : "UnknownError",
-      );
-      span.setStatus({ code: SpanStatusCode.ERROR });
-      throw error;
-    } finally {
-      const durationMs = performance.now() - startedAt;
-      span.setAttribute("aetheris.latency_ms", durationMs);
-      operationCount.add(1, metricAttributes);
-      operationDuration.record(durationMs, metricAttributes);
-      if (failed) operationErrors.add(1, metricAttributes);
-      span.end();
-    }
-  });
+/** Call once per completed user request. Mark unsuccessful resolved responses explicitly. */
+export function observeRequest<T>(input: ObserveOperationInput, operation: () => Promise<T>,
+    failedResult?: (result: T) => boolean) {
+  return observe(input, operation, true, failedResult);
 }

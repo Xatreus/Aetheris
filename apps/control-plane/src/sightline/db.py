@@ -1,53 +1,123 @@
+import hashlib
 import json
 import os
-from datetime import UTC, datetime
+import time
+from pathlib import Path
+from uuid import uuid4
 
-from sqlalchemy import DateTime, Integer, String, Text, create_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+import sqlalchemy as sa
+from alembic import command
+from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from fastapi import HTTPException
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./sightline.db")
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
-    pool_pre_ping=True,
-)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-
-
-class Base(DeclarativeBase):
-    pass
+from . import schema_v1 as t
 
 
-class EventRecord(Base):
-    __tablename__ = "reliability_events"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    service: Mapped[str] = mapped_column(String(120), index=True)
-    environment: Mapped[str] = mapped_column(String(40))
-    version: Mapped[str] = mapped_column(String(80), index=True)
-    event_type: Mapped[str] = mapped_column(String(30), index=True)
-    trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    payload_json: Mapped[str] = mapped_column(Text)
-    occurred_at: Mapped[object] = mapped_column(DateTime(timezone=True))
+def database():
+    url = os.getenv("DATABASE_URL", "sqlite:///./sightline.db")
+    options = {"check_same_thread": False, "timeout": 10} if url.startswith("sqlite") else {}
+    return sa.create_engine(url, pool_pre_ping=True, connect_args=options)
 
 
-def init_db():
-    Base.metadata.create_all(bind=engine)
+def migrate(engine):
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).with_name("migrations")))
+    with engine.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(sa.text("SELECT pg_advisory_xact_lock(71358621)"))
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
 
 
-def save_event(event) -> int:
-    payload = event.model_dump(mode="json")
-    with SessionLocal() as session:
-        row = EventRecord(
-            service=event.service,
-            environment=event.environment,
-            version=event.version,
-            event_type=event.event_type,
-            trace_id=event.trace_id,
-            payload_json=json.dumps(payload),
-            occurred_at=event.occurred_at or datetime.now(UTC),
+def ready(engine):
+    with engine.connect() as conn:
+        if MigrationContext.configure(conn).get_current_heads() != ("001",):
+            raise RuntimeError("schema revision")
+        for table in t.metadata.sorted_tables:
+            conn.execute(table.select().limit(0))
+
+
+def now():
+    return int(time.time())
+
+
+def uid():
+    return uuid4().hex
+
+
+def digest(value):
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
+def scoped(table, user, service=None):
+    clause = table.c.tenant == user.tenant
+    if user.service:
+        clause &= table.c.service == user.service
+    if service:
+        clause &= table.c.service == service
+    return clause
+
+
+def log(conn, user, service, action, subject, **detail):
+    conn.execute(
+        t.audit.insert().values(
+            id=uid(),
+            tenant=user.tenant,
+            service=service,
+            actor=user.actor,
+            created=now(),
+            action=action,
+            subject=subject,
+            detail=detail,
         )
-        session.add(row)
-        session.commit()
-        session.refresh(row)
-        return row.id
+    )
+
+
+def insert(conn, table):
+    if conn.dialect.name == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert
+    else:
+        from sqlalchemy.dialects.postgresql import insert
+    return insert(table)
+
+
+def admit(engine, tenant, limit):
+    q = t.quotas
+    minute = now() // 60
+    with engine.begin() as conn:
+        stmt = insert(conn, q).values(tenant=tenant, minute=minute, used=1)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[q.c.tenant],
+            set_={"minute": minute, "used": sa.case((q.c.minute != minute, 1), else_=q.c.used + 1)},
+            where=sa.or_(q.c.minute != minute, q.c.used < limit),
+        ).returning(q.c.used)
+        if conn.scalar(stmt) is None:
+            raise HTTPException(
+                429, "Tenant quota exceeded", headers={"Retry-After": str(60 - now() % 60)}
+            )
+
+
+def save_event(conn, user, event, key):
+    data = event.model_dump(mode="json", exclude_unset=True)
+    checksum = digest(data)
+    values = {"tenant": user.tenant, "producer": user.actor, "event_key": key}
+    stmt = (
+        insert(conn, t.events)
+        .values(
+            **values,
+            id=uid(),
+            service=event.service,
+            created=now(),
+            digest=checksum,
+            payload=event.model_dump(mode="json"),
+        )
+        .on_conflict_do_nothing()
+    )
+    conn.execute(stmt)
+    row = conn.execute(sa.select(t.events.c.id, t.events.c.digest).filter_by(**values)).one()
+    if row.digest != checksum:
+        raise HTTPException(409, "Idempotency key already used for different content")
+    return row.id

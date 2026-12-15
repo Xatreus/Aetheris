@@ -4,6 +4,9 @@ This module intentionally does not use an LLM to make SLO decisions.
 The caller supplies an aggregated measurement window; production ingestion and
 window aggregation are separate responsibilities.
 """
+
+from decimal import Decimal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Percentages are reported to this precision to avoid binary-float noise
@@ -18,7 +21,13 @@ class SLOEvaluationRequest(BaseModel):
     window_hours: int = Field(ge=1, le=24 * 90)
     total_requests: int = Field(ge=1, le=100_000_000_000)
     failed_requests: int = Field(ge=0, le=100_000_000_000)
-    target_availability: float = Field(gt=0, lt=1, description="Availability objective, e.g. 0.999")
+    target_availability: Decimal = Field(
+        gt=0,
+        lt=1,
+        max_digits=13,
+        decimal_places=12,
+        description="Availability objective, e.g. 0.999",
+    )
 
     @model_validator(mode="after")
     def failures_cannot_exceed_requests(self):
@@ -28,6 +37,7 @@ class SLOEvaluationRequest(BaseModel):
 
 
 class SLOEvaluationResponse(BaseModel):
+    authoritative: bool = False
     service: str
     window_hours: int
     target_availability: float
@@ -48,22 +58,22 @@ def evaluate_slo(request: SLOEvaluationRequest) -> SLOEvaluationResponse:
     total = request.total_requests
     failed = request.failed_requests
     observed_error_rate = failed / total
-    allowed_error_rate = 1.0 - request.target_availability
+    allowed_error_rate = Decimal(1) - request.target_availability
     allowed_failures = total * allowed_error_rate
 
     # The target is strictly below 1, so allowed_error_rate is positive.
-    burn_rate = observed_error_rate / allowed_error_rate
-    consumed = (failed / allowed_failures) * 100.0
+    burn_rate = Decimal(failed) / allowed_failures
+    consumed = (failed / allowed_failures) * 100
     consumed = round(consumed, _PERCENT_PRECISION)
-    remaining = round(max(0.0, 100.0 - consumed), _PERCENT_PRECISION)
+    remaining = round(max(0, 100 - consumed), _PERCENT_PRECISION)
     burn_rate = round(burn_rate, _PERCENT_PRECISION)
 
     if failed > allowed_failures:
         status = "breached"
         explanation = ["Observed failures exceed the error budget for this measurement window."]
-    elif burn_rate >= 2.0 or remaining <= 20.0:
+    elif failed * 5 >= allowed_failures * 4:
         status = "at_risk"
-        explanation = ["The service is consuming its error budget too quickly or has 20% or less remaining."]
+        explanation = ["The service has 20% or less remaining."]
     else:
         status = "healthy"
         explanation = ["The measured window is within the configured availability objective."]
