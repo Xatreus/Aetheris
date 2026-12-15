@@ -1,6 +1,6 @@
 # Architecture and trust boundaries
 
-Aetheris has two evidence paths. Both terminate at the same FastAPI control plane. The v2 replay path can participate in a CI gate. Live measurements produce advisory snapshots for human review.
+Aetheris has two evidence paths. Both terminate at the same FastAPI control plane. The v2 replay path can participate in a CI gate. Request windows and distribution profiles produce advisory snapshots for human review.
 
 | Stage | Input | Durable output |
 |---|---|---|
@@ -9,7 +9,12 @@ Aetheris has two evidence paths. Both terminate at the same FastAPI control plan
 | Seal | Run owner | Digest of manifest and ordered observations, even for incomplete runs |
 | Compare | Release principal and two references | Immutable decision, policy snapshot, actor, timestamps, thresholds, measurements and reasons |
 | Observe | OpenTelemetry request metrics | Private Prometheus series, queried by service, environment and version |
+| Monitor drift | Producer, candidate artifact digest and new aggregate counts | Input and predicted class divergence against the sealed reference, plus optional labeled accuracy |
 | Review | Decision ID | Linked windows, incident summary and optional time-limited exception records |
+
+The [local lab](ML_LAB.md) trains and registers three classifiers in its own MLflow store. Each sealed run binds the estimator bytes, registry version, experiment run ID and evaluator to a held-out workload. Only the optional lab process loads classifiers. The standard API image runs without the ML dependencies.
+
+The dashboard reads scoped service and decision summaries from `GET /v2/workspace`. Investigation combines the verified release, cohort changes, recent history, drift and available request telemetry. Only the dedicated canary and profile endpoints append measurements. Investigation returns a report for download without modifying release evidence.
 
 An event submitted to `/v1/events` is an independent application record. V1 release and SLO calculators provide simulations. Generic traces supply investigative context. None of these can supply a v2 release verdict. No model or agent can override the deterministic checks.
 

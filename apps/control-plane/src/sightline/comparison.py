@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from . import __version__, db, runs
 from . import schema_v1 as t
 from .schemas import ExceptionNote, Label, Limits, Pair
+from .statistics import quality
 
 router = APIRouter(prefix="/v2")
 
@@ -55,6 +56,7 @@ def summarize(row, values):
         "digest": row.digest,
         "created": row.created,
         "producer": row.producer,
+        "model": row.manifest.get("model"),
         "artifact_sha256": row.manifest["artifact_sha256"],
         "version": row.manifest["version"],
         "samples": n,
@@ -67,6 +69,7 @@ def summarize(row, values):
 
 def compare(conn, user, pair, now, limits):
     summaries = []
+    batches = []
     manifests = []
     for run_id in (pair.baseline_run_id, pair.candidate_run_id):
         row = runs.read(conn, user, run_id)
@@ -80,9 +83,14 @@ def compare(conn, user, pair, now, limits):
             return {"decision": "inconclusive", "reasons": ["stale_run"]}
         if db.digest([manifest, observations]) != row.digest:
             return {"decision": "inconclusive", "reasons": ["invalid_digest"]}
+        batches.append(observations)
         summaries.append(summarize(row, observations))
         manifests.append(
-            {k: v for k, v in manifest.items() if k not in ("version", "artifact_sha256")}
+            {
+                k: v
+                for k, v in manifest.items()
+                if k not in ("version", "artifact_sha256", "reference", "model")
+            }
         )
 
     baseline, candidate = summaries
@@ -101,12 +109,21 @@ def compare(conn, user, pair, now, limits):
     if candidate["samples"] < limits["min_samples"] or baseline["p95_ms"] <= 0:
         return {**details, "decision": "inconclusive", "reasons": ["insufficient_evidence"]}
 
+    report, reason = quality(*batches, limits)
+    details["quality_analysis"] = report
+    if reason:
+        return {**details, "decision": "inconclusive", "reasons": [reason]}
+    overall = report["overall"]
     ceiling = Decimal(str(baseline["p95_ms"])) * (1 + Decimal(str(limits["max_p95_increase"])))
     checks = {
         "p95_absolute": candidate["p95_ms"] <= limits["max_p95_ms"],
         "p95_regression": Decimal(str(candidate["p95_ms"])) <= ceiling,
         "error_rate": candidate["error_rate"] <= limits["max_error_rate"],
         "quality": candidate["quality"] >= limits["min_quality"],
+        "quality_drop": overall["delta"] >= -limits["max_quality_drop"],
+        "relative_quality": overall["relative_loss"] is None
+        or overall["relative_loss"] <= limits["max_relative_quality_loss"],
+        "cohort_quality": not any(group["regressed"] for group in report["cohorts"]),
     }
     reasons = [name for name, passed in checks.items() if not passed]
     return {
@@ -172,14 +189,23 @@ def detail(request: Request, key: Label):
     user = request.state.user.require("read")
     with request.app.state.engine.connect() as conn:
         result = lookup(conn, user, key)
-        snapshots = list(
-            conn.scalars(
-                sa.select(t.windows.c.summary)
-                .where(db.scoped(t.windows, user), t.windows.c.decision_id == key)
-                .order_by(t.windows.c.created.desc(), t.windows.c.id)
-                .limit(20)
+
+        def snapshots(source):
+            return list(
+                conn.scalars(
+                    sa.select(t.windows.c.summary)
+                    .where(
+                        db.scoped(t.windows, user),
+                        t.windows.c.decision_id == key,
+                        t.windows.c.summary["source"].as_string() == source,
+                    )
+                    .order_by(t.windows.c.created.desc(), t.windows.c.id.desc())
+                    .limit(20)
+                )
             )
-        )
+
+        canary = snapshots("prometheus")
+        drift = snapshots("drift")
         notes = list(
             conn.scalars(
                 sa.select(t.audit.c.detail)
@@ -192,7 +218,12 @@ def detail(request: Request, key: Label):
                 .limit(20)
             )
         )
-    return {**result, "windows": snapshots, "exceptions": notes}
+    return {
+        **result,
+        "windows": canary,
+        "drift": drift,
+        "exceptions": notes,
+    }
 
 
 @router.get("/decisions")

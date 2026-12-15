@@ -178,17 +178,24 @@ def test_isolation_and_permissions(monkeypatch):
     )
     with TestClient(app) as api:
         assert api.get("/v2/decisions").status_code == 401
+        assert api.get("/dashboard").status_code == 200
+        assert api.get("/v2/workspace").status_code == 401
         api.headers["Authorization"] = "Bearer " + keys[0]
         result = pair(api)
         assert api.post("/v2/policies/support", json={}).status_code == 403
         api.headers["Authorization"] = "Bearer " + keys[1]
         assert api.get("/v2/decisions/" + result["id"]).status_code == 404
         assert api.get("/v2/decisions?service=other").status_code == 403
+        assert api.get("/v2/workspace").json()["services"] == []
+        assert api.get("/v2/workspace?service=other").status_code == 403
+        assert api.post("/v2/decisions/" + result["id"] + "/investigate").status_code == 404
         assert (
             api.post("/v2/releases/evaluate", json=result["request"]).json()["decision"]
             == "inconclusive"
         )
         api.headers["Authorization"] = "Bearer " + keys[2]
+        assert api.get("/v2/workspace").json()["services"] == ["support"]
+        assert api.post("/v2/decisions/" + result["id"] + "/investigate").status_code == 200
         assert api.post("/v2/runs", json=make("v1")[0]).status_code == 403
 
 

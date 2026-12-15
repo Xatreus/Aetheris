@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import __version__, comparison, db, live, runs
+from . import __version__, agent, comparison, dashboard, db, drift, live, runs
 from .investigation import investigate
 from .policy import DEFAULT_POLICY, evaluate_release
 from .schemas import InvestigationRequest, ReleaseEvaluationRequest, ReliabilityEvent
@@ -26,6 +26,7 @@ MAX_BODY = 2 * 1024 * 1024
 async def lifespan(app):
     engine = db.database()
     app.state.engine = engine
+    app.state.metrics_configured = bool(os.getenv("AETHERIS_PROMETHEUS_URL"))
     try:
         app.state.access = Access(engine)
         if not app.state.access.production:
@@ -38,7 +39,10 @@ async def lifespan(app):
 class Guard(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         try:
-            if request.url.path not in ("/health", "/ready"):
+            if (
+                request.url.path not in ("/health", "/ready")
+                and request.url.path not in dashboard.PUBLIC
+            ):
                 request.state.user = await run_in_threadpool(
                     request.app.state.access.authenticate, request
                 )
@@ -69,7 +73,14 @@ def build():
         openapi_url="/openapi.json" if docs else None,
     )
     app.add_middleware(Guard)
-    for router in (runs.router, comparison.router, live.router):
+    for router in (
+        runs.router,
+        comparison.router,
+        live.router,
+        drift.router,
+        agent.router,
+        dashboard.router,
+    ):
         app.include_router(router)
     return app
 

@@ -46,7 +46,7 @@ def create(request: Request, manifest: Manifest):
                 tenant=user.tenant,
                 service=manifest.service,
                 producer=user.actor,
-                manifest=manifest.model_dump(),
+                manifest=manifest.model_dump(exclude_none=True),
                 created=db.now(),
                 sealed=False,
                 digest="",
@@ -69,7 +69,7 @@ def append(request: Request, run_id: Label, batch: Batch):
         for item in batch.results:
             if item.case_id not in allowed:
                 raise HTTPException(422, "Case outside manifest")
-            data = item.model_dump()
+            data = item.model_dump(exclude_none=True)
             if item.case_id in saved:
                 if saved[item.case_id] != data:
                     raise HTTPException(409, "Conflicting case result")

@@ -17,3 +17,8 @@ build/
 .ruff_cache/
 *.sqlite*
 reports/
+
+.aetheris-lab/
+mlruns/
+mlartifacts/
+playwright-report/

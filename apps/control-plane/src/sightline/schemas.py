@@ -75,7 +75,45 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
+Count = Annotated[int, Field(ge=0, le=1_000_000_000)]
+
+
+class Profile(Strict):
+    feature: Label
+    bins: dict[Label, Count] = Field(min_length=2, max_length=64)
+    predictions: dict[Label, Count] = Field(min_length=2, max_length=64)
+
+    @model_validator(mode="after")
+    def same_population(self):
+        total = sum(self.bins.values())
+        if not total or total != sum(self.predictions.values()):
+            raise ValueError("Histogram counts must cover the same nonempty batch")
+        return self
+
+
+class ModelReference(Strict):
+    registry: Label
+    version: int = Field(ge=1)
+    run_id: Label
+    algorithm: Label
+
+
+class DriftBatch(Strict):
+    source: Literal["observed", "controlled_shift"]
+    artifact_sha256: Hash
+    profile: Profile
+    correct: Count | None = None
+
+    @model_validator(mode="after")
+    def bounded(self):
+        if self.correct is not None and self.correct > sum(self.profile.bins.values()):
+            raise ValueError("Too many correct predictions")
+        return self
+
+
 class Manifest(Strict):
+    model: ModelReference | None = None
+    reference: Profile | None = None
     service: Label
     environment: Label
     version: Label
@@ -93,6 +131,7 @@ class Manifest(Strict):
 
 
 class Observation(Strict):
+    cohort: Label | None = None
     case_id: Label
     latency_ms: float = Field(ge=0, le=3600000)
     outcome: Literal["ok", "error", "timeout"]
@@ -116,6 +155,12 @@ class Pair(Strict):
 
 
 class Limits(Strict):
+    max_quality_drop: float = Field(default=0.02, ge=0, le=1)
+    max_relative_quality_loss: float = Field(default=0.05, ge=0, le=1)
+    max_cohort_drop: float = Field(default=0.05, ge=0, le=1)
+    min_cohort_samples: int = Field(default=30, ge=1, le=10000)
+    required_cohorts: list[Label] = Field(default_factory=list, max_length=64)
+    max_drift_js: float = Field(default=0.05, ge=0, le=1)
     max_p95_ms: int = Field(default=2000, ge=1, le=3600000)
     max_p95_increase: float = Field(default=0.2, ge=0, le=10)
     max_error_rate: float = Field(default=0.02, ge=0, lt=1)

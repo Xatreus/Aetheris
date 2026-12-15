@@ -10,6 +10,10 @@ Protect release integrity, workload identity, telemetry privacy and evidence ret
 | Collector → storage | Attribute minimization and persistent metric queue in the example configuration | Restrict exporters and receivers. The transforms do not scrub arbitrary resource attributes, span names or event data. Review any additional instrumentation before enabling it. |
 | Reviewer → decisions | Service-scoped history and incident endpoints, human approvals, no automated deployment writes | Preserve audit history and investigate stale or incomplete observations before acting. |
 
+The dashboard shell and bundled assets are public. Data endpoints use the same service and role checks as the API. The browser holds the bearer token in memory until reload. Use a short-lived read identity on a trusted device and keep exported reports private. Do not expose the local classifier demo or its MLflow database. Only reuse a workspace you control. A matching digest cannot establish provenance when both local files and the database can be replaced.
+
+The optional investigation model receives aggregate signals and a closed list of tools through a loopback endpoint. Only enable this on an isolated host with a local model, cloud features disabled and appropriate egress controls. Treat model text as an unverified hypothesis. A valid structured response does not establish truth. Limit access and request concurrency to protect local compute.
+
 The API requires a bounded Content-Length on writes and enforces 2 MiB at the request boundary. Configure matching limits, read timeouts, connection limits and request-rate controls at the trusted proxy. Do not expose the development server, raw Prometheus receiver, debug exporters, metrics endpoint or Phoenix on the public Internet. Keep operator telemetry on a separate trusted network.
 
 Administrative and replay tokens should be random, independently revocable and rotated through a secret manager. If a producer is compromised, remove its token, roll replicas, quarantine suspect run IDs, create fresh trusted runs and record the review. An exception annotation never turns failed evidence into a pass.

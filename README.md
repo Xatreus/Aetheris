@@ -2,15 +2,43 @@
 
 [![CI](https://github.com/Xatreus/Aetheris/actions/workflows/ci.yml/badge.svg)](https://github.com/Xatreus/Aetheris/actions/workflows/ci.yml)
 
-**Would you ship a model update if it doubled latency while staying under your 2 second limit?**
+**A faster classifier scored 95.87% accuracy. Should it replace the current model?**
 
-Aetheris helps an ML team make that decision. Replay a fixed workload against two builds, compare latency, failures and task quality, then check live request health during a canary. Every release verdict links to its policy and inputs. A separate advisory snapshot records what happened under traffic.
+Aetheris compares two builds on the same cases, checks which groups got worse and records the release decision. In the example below, the faster classifier cleared a 90% accuracy floor. It also missed 20 images the baseline got right and recovered just one. Aetheris blocked the release.
 
-**Private pilot · control plane 0.2.0 · Node SDK 0.3.0**. No paid service or model API key is needed for the demo. All fixtures are synthetic. Run the [qualification checklist](docs/OPERATIONS.md) before enabling enforcement. Production deployment and automatic rollback are outside the demo.
+[Run the ML lab](docs/ML_LAB.md) · [Replay your own service](docs/REPLAY.md) · [Architecture](docs/ARCHITECTURE.md) · [SDK](docs/SDK_METRICS.md) · [Operations](docs/OPERATIONS.md) · [Security](docs/THREAT_MODEL.md)
 
-[Architecture](docs/ARCHITECTURE.md) · [Replay contract](docs/REPLAY.md) · [SDK](docs/SDK_METRICS.md) · [Operations](docs/OPERATIONS.md) · [Security](docs/THREAT_MODEL.md)
+![Aetheris release review showing a blocked classifier and accuracy for each digit](docs/dashboard.png)
 
-## Try a release locally
+## Train and compare three classifiers
+
+From the repository root with Python 3.11+ and [uv](https://docs.astral.sh/uv/) installed, run
+
+```sh
+cd apps/control-plane
+uv run --locked --extra ml python -m sightline.lab --serve
+```
+
+Open [the dashboard](http://127.0.0.1:8000/dashboard). The first run installs dependencies, trains on 1,168 handwritten digits and compares predictions on 629 held-out images. Everything runs locally on CPU. No API key is required. Use `--serve --reuse` to reopen saved results.
+
+| Build | Test accuracy | Local p95 per prediction | Decision |
+|---|---:|---:|---|
+| Champion · support vector classifier | 98.89% | 0.377 ms | Baseline |
+| Compact · second support vector classifier | 98.89% | 0.327 ms | Pass |
+| Challenger · logistic regression | 95.87% | 0.245 ms | Block |
+
+These are measurements from one Windows run. Timings and decisions can vary with hardware and load. The [experiment notes](docs/ML_LAB.md) cover the dataset, MLflow registry, uncertainty, controlled contrast change and how to interpret the results.
+
+1. In **Release review**, select the challenger. Compare the error rate with accuracy and see what happened to digit 8.
+2. Open **Drift monitor** to see how lowering contrast affected the model. The stress test is labeled separately from live traffic.
+3. Run **Investigation** to inspect the evidence and download a report. Rules work offline. An optional local Ollama model can prioritize checks and suggest an explanation for human review.
+4. Use **Try models** to draw a digit and compare the three saved classifiers.
+
+**Private pilot · control plane 0.3.0 · Node SDK 0.3.0.** Keep the lab on loopback. Follow the [qualification checklist](docs/OPERATIONS.md) before enabling enforcement. Aetheris leaves deployment and rollback to a human operator.
+
+## Test a service with synthetic fixtures
+
+Stop the lab first if it is using port 8000.
 
 From the repository root with Python 3.11+ and uv installed, run the following in a terminal.
 
@@ -51,12 +79,14 @@ node tests/pipeline.mjs
 
 The pipeline test warms up two releases, sends 100 requests per release with nested operations and three errors in the candidate, then reads the candidate window through FastAPI. Expect approximately 3% errors and `review`. Live rates are estimates. The paired replay verdict remains unchanged.
 
-From the root, `docker compose --profile observability down` stops the stack and preserves the volumes. Both quickstarts share a keyless local workspace by default. Keep them on loopback. Back up existing data before upgrading.
+From the root, `docker compose --profile observability down` stops the stack and preserves the volumes. The standalone API and Compose each default to a keyless local workspace. Keep them on loopback. Back up existing data before upgrading.
 
 ## How it works
 
 ```mermaid
 flowchart LR
+  ML[Local training] --> M[(MLflow registry)]
+  ML --> R
   CI[Trusted replay runner] --> R[Runs and sealed cases]
   R --> DB[(PostgreSQL or local SQLite)]
   DB --> G[Paired release gate]
@@ -68,6 +98,9 @@ flowchart LR
   P --> W[Canary snapshots]
   D --> I[Human incident review]
   W --> I
+  R --> F[Profile comparison]
+  F --> I
+  I --> V[Dashboard and investigation report]
 ```
 
 Use `POST /v2/releases/evaluate` for paired decisions. The v1 release and SLO endpoints remain standalone simulations. They accept caller measurements and cannot authorize a deployment. Legacy events remain quarantined until their ownership is separately established.
@@ -80,4 +113,4 @@ uv run --frozen --extra dev pytest
 uv run --frozen --extra dev ruff check src tests
 ```
 
-CI repeats the Python suite on a disposable PostgreSQL database, installs the wheel, checks migrations, runs the SDK and Compose pipeline, compares restored decision digests and scans the runtime image. See the [workflow](.github/workflows/ci.yml) for the exact scope. The [license](LICENSE) applies.
+The model lab job retrains the classifiers, reloads the saved artifacts and exercises desktop and mobile layouts in Chrome. CI also repeats the Python suite on a disposable PostgreSQL database, installs the wheel, checks migrations, runs the SDK and Compose pipeline, compares restored decision digests and scans the runtime image. See the [workflow](.github/workflows/ci.yml) for the exact scope. The [license](LICENSE) applies.
