@@ -46,6 +46,11 @@ def uid():
     return uuid4().hex
 
 
+def window_id():
+    """Order snapshots captured in the same second without discarding UUID entropy."""
+    return f"{time.time_ns():020d}{uid()}"
+
+
 def digest(value):
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()

@@ -13,12 +13,15 @@ from playwright.sync_api import sync_playwright
 
 
 def verify(root, output, channel):
+    from sightline.benchmark import benchmark
     from sightline.lab import load_classifiers
     from sightline.main import app
 
     if os.getenv("AETHERIS_MODE", "local") != "local" or os.getenv("AETHERIS_IDENTITIES"):
         raise RuntimeError("Only run against the local lab")
     os.environ["DATABASE_URL"] = "sqlite:///" + (root / "decisions.db").as_posix()
+    os.environ.pop("AETHERIS_PROMETHEUS_URL", None)
+    os.environ.pop("AETHERIS_OLLAMA_MODEL", None)
     app.state.classifiers = load_classifiers(root)
     output.mkdir(exist_ok=True, parents=True)
     with socket.socket() as sock:
@@ -36,6 +39,9 @@ def verify(root, output, channel):
                 time.sleep(0.05)
             if not server.started:
                 raise RuntimeError("Local API failed to start")
+            stats = benchmark(sock.getsockname()[1])
+            print("Loopback serving benchmark", stats)
+            (output / "benchmark.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
             with sync_playwright() as runner:
                 browser = runner.chromium.launch(channel=channel)
                 page = browser.new_page(viewport={"width": 1440, "height": 960})

@@ -110,7 +110,7 @@ def capture(request: Request, key: Label):
         result = {"status": "inconclusive", "reason": "telemetry_unavailable"}
     service = record["request"]["service"]
     snapshot = {
-        "id": db.uid(),
+        "id": db.window_id(),
         "source": "prometheus",
         "start": end - 300,
         "end": end,

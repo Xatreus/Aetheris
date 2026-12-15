@@ -10,6 +10,18 @@ from time import perf_counter_ns
 from . import cli, db
 
 
+def split_digits():
+    import numpy as np
+    from sklearn.datasets import load_digits
+    from sklearn.model_selection import train_test_split
+
+    features, labels = load_digits(return_X_y=True)
+    train_ids, test_ids = train_test_split(
+        np.arange(len(labels)), test_size=0.35, random_state=42, stratify=labels
+    )
+    return features, labels, train_ids, test_ids
+
+
 def profile(x, predictions):
     import numpy as np
 
@@ -52,10 +64,8 @@ def train(root, api):
     import numpy as np
     import sklearn
     import skops.io
-    from sklearn.datasets import load_digits
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
-    from sklearn.model_selection import train_test_split
     from sklearn.svm import SVC
     from threadpoolctl import threadpool_limits
 
@@ -68,10 +78,7 @@ def train(root, api):
     mlflow.set_experiment(exp)
     registry = "aetheris-digits"
     client = mlflow.MlflowClient()
-    features, labels = load_digits(return_X_y=True)
-    train_ids, test_ids = train_test_split(
-        np.arange(len(labels)), test_size=0.35, random_state=42, stratify=labels
-    )
+    features, labels, train_ids, test_ids = split_digits()
     x, y = features[test_ids], labels[test_ids]
     ids = [f"image-{i}" for i in test_ids]
     workload = db.digest({"ids": ids, "features": x.tolist(), "labels": y.tolist(), "seed": 42})
@@ -210,9 +217,11 @@ def load_classifiers(root):
         query = "SELECT manifest FROM runs WHERE sealed=1 AND service='digits' AND tenant='local'"
         for (raw,) in connection.execute(query):
             meta = json.loads(raw)
-            if meta.get("model", {}).get("registry") == "aetheris-digits":
+            if (meta.get("model") or {}).get("registry") == "aetheris-digits":
                 items[meta["artifact_sha256"]] = meta
     recent = sorted(items.values(), key=lambda m: m["model"]["version"])[-3:]
+    if [m["version"].rsplit("-v", 1)[0] for m in recent] != ["champion", "compact", "challenger"]:
+        raise RuntimeError("Incomplete training run. Run the lab without --reuse.")
     selected = {meta["artifact_sha256"]: meta["version"] for meta in recent}
     found = {}
     for path in (root / "artifacts").rglob("*.skops"):

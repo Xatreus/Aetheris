@@ -189,14 +189,23 @@ def detail(request: Request, key: Label):
     user = request.state.user.require("read")
     with request.app.state.engine.connect() as conn:
         result = lookup(conn, user, key)
-        snapshots = list(
-            conn.scalars(
-                sa.select(t.windows.c.summary)
-                .where(db.scoped(t.windows, user), t.windows.c.decision_id == key)
-                .order_by(t.windows.c.created.desc(), t.windows.c.id)
-                .limit(20)
+
+        def snapshots(source):
+            return list(
+                conn.scalars(
+                    sa.select(t.windows.c.summary)
+                    .where(
+                        db.scoped(t.windows, user),
+                        t.windows.c.decision_id == key,
+                        t.windows.c.summary["source"].as_string() == source,
+                    )
+                    .order_by(t.windows.c.created.desc(), t.windows.c.id.desc())
+                    .limit(20)
+                )
             )
-        )
+
+        canary = snapshots("prometheus")
+        drift = snapshots("drift")
         notes = list(
             conn.scalars(
                 sa.select(t.audit.c.detail)
@@ -211,8 +220,8 @@ def detail(request: Request, key: Label):
         )
     return {
         **result,
-        "windows": [w for w in snapshots if w["source"] == "prometheus"],
-        "drift": [w for w in snapshots if w["source"] == "drift"],
+        "windows": canary,
+        "drift": drift,
         "exceptions": notes,
     }
 

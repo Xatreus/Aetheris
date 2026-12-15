@@ -111,6 +111,7 @@ def test_drift_scope_and_labels(api):
         and changed["status"] == "review"
     )
     data = api.get(url).json()
+    assert data["drift"][0]["id"] == changed["id"]
     assert len(data["drift"]) == 2 and data["windows"] == [] and data["sha256"] == result["sha256"]
     payload["profile"]["bins"] = {"wrong": 1000, "labels": 0}
     assert api.post(url + "/drift", json=payload).status_code == 409
@@ -170,3 +171,22 @@ def test_bounded_local_investigation(api, monkeypatch, invalid):
         assert report["observations"][1]["tool"] == "history"
         assert report["model_note"]["evidence"] == ["cohorts"]
         assert "affected_groups" in calls[-1]["messages"][-1]["content"]
+
+
+def test_fresh_canary_investigation_does_not_append_or_hide_drift(api, monkeypatch):
+    from sightline import live
+
+    result = compare(api, [], [])
+    url = "/v2/decisions/" + result["id"]
+    payload = {"artifact_sha256": db.digest("new"), "source": "observed", "profile": profile()}
+    drift = api.post(url + "/drift", json=payload).raise_for_status().json()
+    monkeypatch.setenv("AETHERIS_PROMETHEUS_URL", "http://unused")
+    monkeypatch.setattr(live, "measure", lambda *_: {"status": "review", "p95_ms": 2800})
+    for _ in range(20):
+        api.post(url + "/canary").raise_for_status()
+    before = api.get(url).json()
+    assert len(before["windows"]) == 20 and before["drift"] == [drift]
+    report = api.post(url + "/investigate").raise_for_status().json()
+    current = next(o["data"] for o in report["observations"] if o["tool"] == "canary")
+    assert current["source"] == "prometheus" and current["status"] == "review"
+    assert api.get(url).json() == before

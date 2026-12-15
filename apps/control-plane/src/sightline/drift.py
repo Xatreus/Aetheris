@@ -75,7 +75,7 @@ def observe(request: Request, key: Label, batch: DriftBatch):
         now = db.now()
         sample = {
             "source": "drift",
-            "id": db.uid(),
+            "id": db.window_id(),
             "end": now,
             "advisory": True,
             "release": candidate["version"],
