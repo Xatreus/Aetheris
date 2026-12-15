@@ -331,3 +331,18 @@ def test_tls_and_scope_in_production(monkeypatch, api):
     monkeypatch.setenv("AETHERIS_IDENTITIES", json.dumps(definition))
     with pytest.raises(RuntimeError):
         Access(app.state.engine)
+
+
+def test_mixed_case_replay_and_low_volume(api):
+    refs = []
+    for version in ["base", "new"]:
+        manifest, values = make(version)
+        for i, name in enumerate(["A.a", "a.a", "Z-1", "z_2"]):
+            manifest["cases"][i] = name
+            values[i]["case_id"] = name
+        refs.append(cli.upload(api, manifest, values[::-1])["run_id"])
+    assert cli.evaluate(api, "support", *refs)["decision"] == "pass"
+    refs = [cli.upload(api, *make(v, 29))["run_id"] for v in ["base", "new"]]
+    result = cli.evaluate(api, "support", *refs)
+    assert result["decision"] == "inconclusive"
+    assert api.post("/v2/decisions/" + result["id"] + "/canary").status_code == 409

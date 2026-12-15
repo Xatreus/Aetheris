@@ -87,10 +87,12 @@ def capture(request: Request, key: Label):
     engine = request.app.state.engine
     with engine.connect() as conn:
         record = lookup(conn, user, key)
-    if "candidate" not in record:
+    if record["decision"] == "inconclusive" or "candidate" not in record:
         raise HTTPException(409, "No comparable replay")
     backend = os.getenv("AETHERIS_PROMETHEUS_URL", "")
     tenant = os.getenv("AETHERIS_METRICS_TENANT", "local")
+    if request.app.state.access.production and not os.getenv("AETHERIS_METRICS_TENANT"):
+        raise HTTPException(503, "A tenant-specific backend is required")
     if tenant != user.tenant or not backend:
         raise HTTPException(503, "No private metrics backend configured for this tenant")
     if request.app.state.access.production and not backend.startswith("https://"):

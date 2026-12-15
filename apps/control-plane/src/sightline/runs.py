@@ -28,13 +28,11 @@ def owned(conn, user, run_id):
 
 
 def observations(conn, user, run_id):
-    return list(
-        conn.scalars(
-            sa.select(t.results.c.value)
-            .where(db.scoped(t.results, user), t.results.c.run_id == run_id)
-            .order_by(t.results.c.case_id)
-        )
+    # Match Python's manifest ordering regardless of database locale.
+    values = conn.scalars(
+        sa.select(t.results.c.value).where(db.scoped(t.results, user), t.results.c.run_id == run_id)
     )
+    return sorted(values, key=lambda item: item["case_id"])
 
 
 @router.post("", status_code=201)

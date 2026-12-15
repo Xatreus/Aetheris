@@ -1,6 +1,5 @@
 """Freeze replay evidence independently of subsequent policy changes."""
 
-import math
 from decimal import Decimal
 
 import sqlalchemy as sa
@@ -59,7 +58,7 @@ def summarize(row, values):
         "artifact_sha256": row.manifest["artifact_sha256"],
         "version": row.manifest["version"],
         "samples": n,
-        "p95_ms": times[math.ceil(0.95 * n) - 1],
+        "p95_ms": times[(95 * n - 1) // 100],
         "failures": failures,
         "error_rate": failures / n,
         "quality": float(quality / n),

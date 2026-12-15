@@ -62,6 +62,11 @@ class Access:
                     and set(roles) <= ROLES
                 ):
                     raise ValueError()
+                if self.production and any(
+                    (u.tenant, u.actor, u.service) == tuple(names) and u.roles != frozenset(roles)
+                    for u in self.users.values()
+                ):
+                    raise ValueError()
                 if self.production and len(set(roles) - {"read"}) > 1:
                     raise ValueError()
                 self.users[key] = Principal(*names, frozenset(roles))
