@@ -1,46 +1,29 @@
-# Aetheris SDK runtime metrics
+# Request telemetry
 
-The TypeScript SDK emits OpenTelemetry spans and application-level metrics for each call to observeOperation.
+Start the Node SDK before work begins, or use the provider your application has already registered. Instruments are acquired lazily. Use one owner per process. Starting twice is harmless. Shutdown is terminal and flushes once. An export outage produces a warning and preserves the operation result.
 
-| Instrument | Type | Meaning |
-|---|---|---|
-| aetheris.operations | Counter | Total number of observed operations |
-| aetheris.operation.errors | Counter | Number of observed operations that threw an error |
-| aetheris.operation.duration | Histogram (ms) | Operation duration distribution |
+```ts
+import { observeOperation, observeRequest } from "@aetheris/sdk";
+import { startAetherisTelemetry, stopAetherisTelemetry } from "@aetheris/sdk/telemetry";
 
-Metrics use bounded dimensions supplied by the SDK: service name, deployment environment, and operation name. Arbitrary user attributes are attached only to spans, not metric labels, to reduce accidental high-cardinality metric series.
+startAetherisTelemetry();
+const deployment = {service: "support", version: "v2", environment: "test"};
+try {
+  await observeRequest({...deployment, operation: "answer"}, async () => {
+    await observeOperation({...deployment, operation: "retrieve"}, async () => 3);
+    return {status: 200};
+  }, response => response.status >= 500);
+} finally {
+  await stopAetherisTelemetry();
+}
+```
 
-## Export
+The package is workspace-local. Build in `packages/ts-sdk` and use a local package dependency or import the compiled modules as in [the integration test](../packages/ts-sdk/tests/pipeline.mjs). In a server, shut down on process termination after draining requests.
 
-The SDK exports OTLP/HTTP traces and metrics to the OpenTelemetry Collector.
+- Wrap each incoming request once. Throw on timeouts or classify unsuccessful resolved responses with the predicate. Use `observeOperation` only for internal steps. Only top-level request counters and histograms enter canary queries.
+- Keep service, release and environment equal to the replay manifest. Use immutable deployment labels and a bounded vocabulary. A per-process instance ID separates cumulative counters across replicas. Nested metrics also include operation. Avoid user IDs, prompts, URLs and arbitrary data. Only provider and region are accepted as optional span fields.
+- OTLP/HTTP defaults to `http://127.0.0.1:4318`. Configure `OTEL_EXPORTER_OTLP_ENDPOINT` or the full `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`. Use TLS and a private Collector for shared deployments. Automatic third-party instrumentation is disabled.
+- Metrics flush every five seconds and at shutdown. The Collector uses a persistent sending queue with bounded retries. Monitor dropped points, disk usage and queue depth. Collector restarts can still lose unflushed work. Protect the receiver and restrict ingress to trusted producers.
+- Start optional Phoenix with `docker compose -f docker-compose.yml -f compose.phoenix.yaml --profile observability up -d --build --wait`. View traces at http://127.0.0.1:6006. The base profile exports trace counts to debug only.
 
-- OTEL_EXPORTER_OTLP_ENDPOINT: base endpoint; defaults to http://localhost:4318.
-- OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optional trace endpoint override.
-- OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: optional metric endpoint override.
-
-The Collector sends traces to optional Phoenix and writes both traces and metrics to its debug exporter. Metrics are intentionally not sent to Phoenix in this starter configuration.
-
-## Run locally
-
-From the repository root:
-
-    docker compose --profile observability up -d
-
-Then:
-
-    cd packages/ts-sdk
-    npm install
-    npm run build
-    node dist/example.js
-
-Inspect Collector output with:
-
-    docker compose logs -f otel-collector
-
-Phoenix is available at http://localhost:6006.
-
-## Privacy and cardinality
-
-The SDK filters common sensitive attribute names, but this is defense-in-depth, not a guarantee that arbitrary values are safe. Never attach prompts, completions, credentials, personal data, or raw request/response bodies to telemetry. Keep operation names bounded and stable; do not use user IDs, request IDs, or other per-request values as metric dimensions.
-
-The Collector redacts selected attributes, but a production deployment must define a data classification policy and validate redaction against the actual instrumentation used by each service.
+Call `POST /v2/decisions/{id}/canary` with a release identity. The API reads a fixed five-minute Prometheus window and records a separate snapshot. Counter increases account for resets and extrapolate at window edges, so totals can be fractional. The 95th percentile is estimated from summed histogram buckets. A missing backend returns 503. Missing or stale series, query failures and low volume yield inconclusive evidence. See [burn rates](SLO_AND_ERROR_BUDGETS.md).

@@ -1,15 +1,15 @@
-# Initial threat model
-## Assets
-Telemetry metadata, trace IDs, release policies, evaluation results, database credentials, cloud identities, release decision integrity.
-## Trust boundaries
-Instrumented app -> SDK -> collector; collector -> observability backend; CI -> release API; API -> database; future agent -> tools.
-## Risks and current controls
-- Sensitive telemetry: SDK filters common sensitive attribute names; collector deletes selected fields. This is not complete DLP.
-- Invalid inputs: typed Pydantic models and bounds.
-- Untrusted logs: investigation treats them as evidence, not instructions; no tools exposed.
-- Wrong release decisions: deterministic policy and tests; sample-size warning.
-- Unauthorized API access: authentication is not implemented; never expose publicly.
-- Secrets: Compose credentials are local-only; production secret delivery is not configured.
-- Supply chain: dependencies are not fully locked; add lockfiles and vulnerability scanning before release.
-## Before production
-Authentication, authorization, tenant isolation, rate limiting, audit logs, secure secret delivery, dependency lockfiles, container scanning, retention policy, incident response, load tests and threat-model review.
+# Threat model
+
+Protect release integrity, workload identity, telemetry privacy and evidence retention. Local mode is a shared workspace for trusted users on loopback. All interfaces used by local Compose remain on a private Docker network or host loopback. Use production mode and a trusted TLS edge for shared use.
+
+| Boundary | Controls | Remaining responsibility |
+|---|---|---|
+| Runner → API | Bearer token digests map to tenant, service, actor and role. A runner owns its cases. The release role supplies only run references. | Protect runner credentials, verify build provenance and ensure the runner measures the intended workloads. A trusted producer can still submit inaccurate data. |
+| API → database | Scoped queries, unique keys, transaction locks, append-only audit writes and stored SHA-256 digests | Restrict migration credentials. A digest helps detect changes but cannot resist an administrator rewriting both inputs and digests. Keep separate immutable backups where required. |
+| SDK → Collector | Bounded identifiers, optional attribute allowlist, separate request and operation instruments, no raw exception messages | Keep user data out of operation names, version labels, attributes and IDs. The receiver is private. Enforce ingress identity, TLS, per-source limits and allowed vocabulary externally. |
+| Collector → storage | Attribute minimization and persistent metric queue in the example configuration | Restrict exporters and receivers. The transforms do not scrub arbitrary resource attributes, span names or event data. Review any additional instrumentation before enabling it. |
+| Reviewer → decisions | Service-scoped history and incident endpoints, human approvals, no automated deployment writes | Preserve audit history and investigate stale or incomplete observations before acting. |
+
+The API requires a bounded Content-Length on writes and enforces 2 MiB at the request boundary. Configure matching limits, read timeouts, connection limits and request-rate controls at the trusted proxy. Do not expose the development server, raw Prometheus receiver, debug exporters, metrics endpoint or Phoenix on the public Internet. Keep operator telemetry on a separate trusted network.
+
+Administrative and replay tokens should be random, independently revocable and rotated through a secret manager. If a producer is compromised, remove its token, roll replicas, quarantine suspect run IDs, create fresh trusted runs and record the review. An exception annotation never turns failed evidence into a pass.
