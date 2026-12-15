@@ -62,13 +62,29 @@ jobs:
           docker compose --profile observability up -d --build --wait --wait-timeout 150
           docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
           node packages/ts-sdk/tests/pipeline.mjs
+      - name: Run the paired fixtures and concurrent retry checks
+        run: |
+          docker run --rm --network "container:$(docker compose ps -q control-plane)" \
+            --volume "$PWD/examples:/fixtures:ro" aetheris-control-plane:local python /fixtures/verify_pilot.py
+      - name: Restore evidence into a separate database and compare decision digests
+        run: |
+          set -eo pipefail
+          dc() { docker compose exec -T postgres "$@"; }
+          dc createdb -U sightline restored
+          dc pg_dump -U sightline -Fc sightline | dc pg_restore --exit-on-error -U sightline -d restored
+          dc psql -U sightline -d restored -v ON_ERROR_STOP=1 -c 'CREATE ROLE aetheris_app'
+          dc psql -U sightline -d restored -v ON_ERROR_STOP=1 < infra/postgres/runtime.sql
+          sql='SELECT id, digest FROM decisions ORDER BY id'
+          dc psql -U sightline -d sightline -Atc "$sql" > /tmp/expected-digests
+          dc psql -U sightline -d restored -Atc "$sql" > /tmp/restored-digests
+          test -s /tmp/expected-digests
+          diff /tmp/expected-digests /tmp/restored-digests
       - name: Container diagnostics
         if: failure()
         run: docker compose --profile observability logs --tail=60
       - name: Scan the compiled runtime
         run: |
-          image=$(docker compose images -q control-plane)
-          docker image save -o /tmp/aetheris.tar "$image"
+          docker image save -o /tmp/aetheris.tar aetheris-control-plane:local
           docker run --rm -v /tmp/aetheris.tar:/scan.tar:ro aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image --scanners vuln --input /scan.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
       - name: Remove disposable CI data
         if: always()

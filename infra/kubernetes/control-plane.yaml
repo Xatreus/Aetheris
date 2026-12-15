@@ -11,15 +11,26 @@ spec:
     metadata:
       labels: {app: sightline-control-plane}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: control-plane
-          image: ghcr.io/REPLACE_WITH_OWNER/sightline-control-plane:0.1.0
+          image: ghcr.io/xatreus/aetheris-control-plane:0.2.0
+          imagePullPolicy: Always
           ports: [{containerPort: 8000}]
           env:
+            - {name: AETHERIS_MODE, value: production}
+            - name: AETHERIS_IDENTITIES
+              valueFrom: {secretKeyRef: {name: aetheris-workloads, key: identities}}
+            - name: AETHERIS_PROMETHEUS_URL
+              valueFrom: {secretKeyRef: {name: aetheris-workloads, key: prometheus-url}}
+            - name: AETHERIS_METRICS_TENANT
+              valueFrom: {secretKeyRef: {name: aetheris-workloads, key: metrics-tenant}}
+            - name: FORWARDED_ALLOW_IPS
+              valueFrom: {secretKeyRef: {name: aetheris-workloads, key: proxy-addresses}}
             - name: DATABASE_URL
               valueFrom: {secretKeyRef: {name: sightline-database, key: database-url}}
           readinessProbe: {httpGet: {path: /ready, port: 8000}, initialDelaySeconds: 5, periodSeconds: 10}

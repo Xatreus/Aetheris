@@ -13,6 +13,8 @@ services:
       retries: 20
     volumes: ["postgres_data:/var/lib/postgresql/data"]
   control-plane:
+    image: aetheris-control-plane:local
+    pull_policy: build
     build: ./apps/control-plane
     environment:
       DATABASE_URL: postgresql+psycopg://sightline:${POSTGRES_PASSWORD:-local-dev-only-change-me}@postgres:5432/sightline

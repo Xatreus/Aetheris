@@ -305,3 +305,29 @@ def test_release_cannot_choose_limits(api):
         ).status_code
         == 422
     )
+
+
+def test_tls_and_scope_in_production(monkeypatch, api):
+    if app.state.engine.dialect.name != "postgresql":
+        # Storage selection is independently verified by this local-mode test.
+        monkeypatch.setenv("AETHERIS_MODE", "production")
+        monkeypatch.setenv("AETHERIS_IDENTITIES", json.dumps({"a" * 64: identity("a", ["read"])}))
+        with pytest.raises(RuntimeError, match="PostgreSQL"):
+            Access(app.state.engine)
+        return
+    token = uuid4().hex
+    definition = {sha256(token.encode()).hexdigest(): identity("pilot", ["read"])}
+    monkeypatch.setenv("AETHERIS_MODE", "production")
+    monkeypatch.setenv("AETHERIS_IDENTITIES", json.dumps(definition))
+    monkeypatch.setattr(app.state, "access", Access(app.state.engine))
+    headers = {"Authorization": "Bearer " + token}
+    assert api.get("/v1/policies", headers=headers).status_code == 400
+    assert api.get("https://testserver/v1/policies", headers=headers).status_code == 200
+    assert (
+        api.post("https://testserver/v2/runs", json=make("v1")[0], headers=headers).status_code
+        == 403
+    )
+    definition[sha256(token.encode()).hexdigest()]["roles"] = ["policy", "release"]
+    monkeypatch.setenv("AETHERIS_IDENTITIES", json.dumps(definition))
+    with pytest.raises(RuntimeError):
+        Access(app.state.engine)
