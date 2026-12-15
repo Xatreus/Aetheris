@@ -81,6 +81,18 @@ def measure(client, record, end):
     return sample
 
 
+def metrics_backend(user, production):
+    backend = os.getenv("AETHERIS_PROMETHEUS_URL", "")
+    tenant = os.getenv("AETHERIS_METRICS_TENANT", "local")
+    if production and not os.getenv("AETHERIS_METRICS_TENANT"):
+        raise HTTPException(503, "A tenant-specific backend is required")
+    if tenant != user.tenant or not backend:
+        raise HTTPException(503, "No private metrics backend configured for this tenant")
+    if production and not backend.startswith("https://"):
+        raise HTTPException(503, "Private TLS backend required")
+    return backend
+
+
 @router.post("/{key}/canary")
 def capture(request: Request, key: Label):
     user = request.state.user.require("release")
@@ -89,14 +101,7 @@ def capture(request: Request, key: Label):
         record = lookup(conn, user, key)
     if record["decision"] == "inconclusive" or "candidate" not in record:
         raise HTTPException(409, "No comparable replay")
-    backend = os.getenv("AETHERIS_PROMETHEUS_URL", "")
-    tenant = os.getenv("AETHERIS_METRICS_TENANT", "local")
-    if request.app.state.access.production and not os.getenv("AETHERIS_METRICS_TENANT"):
-        raise HTTPException(503, "A tenant-specific backend is required")
-    if tenant != user.tenant or not backend:
-        raise HTTPException(503, "No private metrics backend configured for this tenant")
-    if request.app.state.access.production and not backend.startswith("https://"):
-        raise HTTPException(503, "Private TLS backend required")
+    backend = metrics_backend(user, request.app.state.access.production)
     end = db.now()
     try:
         with httpx.Client(base_url=backend, timeout=3, trust_env=False) as client:

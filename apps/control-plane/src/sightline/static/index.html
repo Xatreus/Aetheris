@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#14172b" />
+    <title>Aetheris · Model reliability</title>
+    <link rel="stylesheet" href="/dashboard.css" />
+    <script type="module" src="/dashboard.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <aside>
+      <a href="#review" class="brand"
+        ><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+          <path
+            fill="#c0b4ff"
+            d="M2 30 16 4h6L8 30Zm10 0 10-19 12 19h-7l-5-9-4 9Z"
+          />
+          <circle cx="29" cy="7" r="3.3" fill="#78e8ca" /></svg
+        >Aetheris</a
+      >
+      <p class="navtitle">Workspace</p>
+      <nav id="tabs" aria-label="Workspace"></nav>
+      <div class="asideEnd">
+        <span class="signal"></span><span id="connected">Connecting</span
+        ><button id="logout" hidden>Sign out</button>
+      </div>
+    </aside>
+    <div class="page">
+      <header>
+        <div class="crumb">
+          Workspace <span>/</span> <label for="service">Service</label
+          ><select id="service" aria-label="Service"></select>
+        </div>
+        <div class="actions">
+          <span id="updated"></span
+          ><button
+            class="icon"
+            id="refresh"
+            aria-label="Refresh evidence"
+            title="Refresh evidence"
+          >
+            ↻
+          </button>
+        </div>
+      </header>
+      <main id="content" tabindex="-1">
+        <div id="heading">
+          <div>
+            <p id="eyebrow" class="caps"></p>
+            <h1 id="title">Release review</h1>
+          </div>
+          <select id="pick" aria-label="Release decision"></select>
+        </div>
+        <div id="message" role="status"></div>
+        <section id="view" aria-live="polite"></section>
+      </main>
+    </div>
+  </body>
+</html>

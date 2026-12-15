@@ -9,6 +9,7 @@ def isolate(tmp_path, monkeypatch):
         "AETHERIS_IDENTITIES",
         "AETHERIS_MODE",
         "AETHERIS_RPM",
+        "AETHERIS_OLLAMA_MODEL",
         "AETHERIS_PROMETHEUS_URL",
         "AETHERIS_METRICS_TENANT",
     ):
