@@ -69,10 +69,15 @@ def verify(root, output, channel):
                 page.get_by_text("Investigation trail").wait_for()
                 page.get_by_text("Findings", exact=True).wait_for()
                 page.screenshot(path=output / "investigation.png", full_page=True)
+                page.get_by_role("button", name="Continue investigation").click()
+                page.get_by_text("Since the last investigation").wait_for()
                 with page.expect_download() as download:
                     page.get_by_text("Download report").click()
                 report = json.loads(Path(download.value.path()).read_text())
                 assert report["human_review_required"] and len(report["observations"]) >= 4
+                assert "conversation_id" not in report
+                page.get_by_role("button", name="Clear context").click()
+                page.get_by_role("button", name="Run investigation").wait_for()
                 page.get_by_role("link", name="Try models").click()
                 page.get_by_role("button", name="Try a sample").click()
                 page.get_by_role("button", name="Predict").click()

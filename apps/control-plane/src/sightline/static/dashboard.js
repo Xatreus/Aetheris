@@ -58,6 +58,7 @@ const tabs = {
 let workspace,
   record,
   report,
+  conversation,
   token = "",
   page = "review",
   revision = 0;
@@ -257,7 +258,10 @@ function drift() {
   )}`;
 }
 function incident() {
-  const start = `<div class="hero"><div><h2>Read-only investigation</h2><p>Inspect release evidence, recent decisions, cohort changes and request health.</p></div><button class="primary" id="run">Run investigation</button></div>`;
+  const start = `<div class="hero"><div><h2>Read-only investigation</h2><p>Inspect release evidence, recent decisions, cohort changes and request health.</p>
+    <small>Continue to compare fresh signals with the previous run for this decision. Context expires after 30 minutes.</small></div>
+    <div class="tags"><button class="primary" id="run">${conversation ? "Continue investigation" : "Run investigation"}</button>
+    ${conversation ? '<button id="forget">Clear context</button>' : ""}</div></div>`;
   if (!report)
     return (
       start +
@@ -269,6 +273,15 @@ function incident() {
       )
     );
   const note = report.model_note;
+  const changes = report.changed_signals;
+  const comparison = changes
+    ? card(
+        "Since the last investigation",
+        changes.length
+          ? "<p>Changed signals include " + changes.map((name) => esc(words(name))).join(", ") + ".</p>"
+          : "<p>No aggregate signals changed.</p>",
+      )
+    : "";
   const findings = card(
     "Findings",
     `<ul>${report.findings.map((t) => "<li>" + esc(t) + "</li>").join("")}</ul>`,
@@ -281,6 +294,7 @@ function incident() {
     : "";
   return (
     start +
+    comparison +
     findings +
     interpretation +
     card(
@@ -387,9 +401,27 @@ function render() {
   if ($("run"))
     $("run").onclick = () =>
       action("run", async () => {
-        const r = await api("decisions/" + record.id + "/investigate", {});
-        if (r.decision_id === record?.id) {
+        const current = revision;
+        const prior = conversation;
+        const { conversation_id, ...r } = await api("decisions/" + record.id + "/investigate", {
+          remember: true,
+          conversation_id: prior,
+        });
+        if (current === revision && prior === conversation && r.decision_id === record?.id) {
+          conversation = conversation_id;
           report = r;
+          render();
+        }
+      });
+  if ($("forget"))
+    $("forget").onclick = () =>
+      action("forget", async () => {
+        const current = revision;
+        await api("decisions/" + record.id + "/investigate/forget", {
+          conversation_id: conversation,
+        });
+        if (current === revision) {
+          conversation = report = null;
           render();
         }
       });
@@ -436,6 +468,7 @@ function options(id, rows, selected) {
 async function load(service, key) {
   const id = ++revision;
   $("message").textContent = "Loading release evidence…";
+  conversation = null;
   report = null;
   record = null;
   view.replaceChildren();

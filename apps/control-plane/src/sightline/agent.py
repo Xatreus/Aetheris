@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from . import comparison, db, live
 from . import schema_v1 as t
+from .investigation_memory import Forget, Options, scope
 from .schemas import Label
 
 router = APIRouter(prefix="/v2/decisions")
@@ -53,7 +54,8 @@ def plan(model, remaining, observed):
     parsed = ask(
         model,
         schema,
-        "Choose the next release evidence source to investigate. Return only JSON.",
+        "Choose the next release evidence source to investigate. Previous signals are historical "
+        "context only. Always check current evidence. Return only JSON.",
         {"signals": observed, "available": remaining},
     )
     if not isinstance(parsed, dict) or set(parsed) != {"next"} or parsed["next"] not in remaining:
@@ -81,7 +83,8 @@ def hypothesis(model, signals, tools):
         schema,
         "Suggest one tentative explanation for the release evidence, in plain language. "
         "Cite the relevant tools. Controlled shifts are experiments. Never claim a live incident "
-        "without live evidence. Do not give commands or change the verdict. Return only JSON.",
+        "without live evidence. Use previous signals only for comparison. Base the hypothesis on "
+        "current evidence. Do not give commands or change the verdict. Return only JSON.",
         {"signals": signals, "tools": tools},
         192,
     )
@@ -140,7 +143,7 @@ def health(user, record, production):
     return {"status": "unavailable"}
 
 
-def investigate(record, user, engine, production):
+def investigate(record, user, engine, production, previous=None):
     analysis = record.get("quality_analysis") or {}
     failures = record["reasons"]
     signals = {
@@ -151,6 +154,12 @@ def investigate(record, user, engine, production):
         "errors": "error_rate" in failures,
         "has_drift": bool(record["drift"]),
     }
+
+    # Never nest a previous investigation inside a new snapshot. Keep the prior
+    # aggregates separate while the planner acquires current evidence.
+    def observed():
+        return {**signals, "previous": previous} if previous is not None else signals.copy()
+
     findings = []
     if overall := analysis.get("overall"):
         signals.update(quality_delta=overall["delta"], samples=overall["n"])
@@ -199,7 +208,7 @@ def investigate(record, user, engine, production):
         planner = "rules"
         if enabled and len(remaining) > 1 and steps < 2:
             try:
-                name = plan(model, list(remaining), signals)
+                name = plan(model, list(remaining), observed())
                 steps += 1
                 planner = "ollama"
             except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError):
@@ -260,10 +269,10 @@ def investigate(record, user, engine, production):
     note = None
     if enabled:
         try:
-            note = hypothesis(model, signals, [step["tool"] for step in trace])
+            note = hypothesis(model, observed(), [step["tool"] for step in trace])
         except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError):
             fallback = True
-    return {
+    report = {
         "findings": findings,
         "model_note": note,
         "decision_id": record["id"],
@@ -275,10 +284,33 @@ def investigate(record, user, engine, production):
         "recommendations": [ACTIONS[key] for key in dict.fromkeys(advice or ["steady"])],
         "human_review_required": True,
     }
+    if previous is not None:
+        # Rules still provide a comparison when planning or hypothesis generation fails.
+        report["changed_signals"] = sorted(
+            k for k in signals.keys() | previous.keys() if signals.get(k) != previous.get(k)
+        )
+    return report, signals
 
 
 @router.post("/{key}/investigate")
-def investigation(request: Request, key: Label):
+def investigation(request: Request, key: Label, options: Options | None = None):
     user = request.state.user.require("read")
     record = comparison.detail(request, key)
-    return investigate(record, user, request.app.state.engine, request.app.state.access.production)
+    options = options or Options()
+    state = request.app.state
+    owner = scope(user, record)
+    previous = state.investigations.read(owner, options.conversation_id)
+    report, signals = investigate(record, user, state.engine, state.access.production, previous)
+    if options.remember or options.conversation_id:
+        report["conversation_id"] = state.investigations.save(
+            owner, options.conversation_id, previous, signals
+        )
+    return report
+
+
+@router.post("/{key}/investigate/forget")
+def forget(request: Request, key: Label, payload: Forget):
+    user = request.state.user.require("read")
+    owner = scope(user, comparison.detail(request, key))
+    request.app.state.investigations.forget(owner, payload.conversation_id)
+    return {"forgotten": True}
