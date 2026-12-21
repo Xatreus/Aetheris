@@ -12,6 +12,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import __version__, agent, comparison, dashboard, db, drift, live, runs
 from .investigation import investigate
+from .investigation_memory import Investigations
 from .policy import DEFAULT_POLICY, evaluate_release
 from .schemas import InvestigationRequest, ReleaseEvaluationRequest, ReliabilityEvent
 from .security import Access
@@ -26,6 +27,7 @@ MAX_BODY = 2 * 1024 * 1024
 async def lifespan(app):
     engine = db.database()
     app.state.engine = engine
+    app.state.investigations = Investigations()
     app.state.metrics_configured = bool(os.getenv("AETHERIS_PROMETHEUS_URL"))
     try:
         app.state.access = Access(engine)

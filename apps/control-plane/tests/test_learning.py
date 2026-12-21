@@ -190,3 +190,79 @@ def test_fresh_canary_investigation_does_not_append_or_hide_drift(api, monkeypat
     current = next(o["data"] for o in report["observations"] if o["tool"] == "canary")
     assert current["source"] == "prometheus" and current["status"] == "review"
     assert api.get(url).json() == before
+
+
+def test_investigation_context_across_rules_ollama_and_failure(api, monkeypatch):
+    from sightline import agent
+
+    result = compare(api, [], range(15))
+    url = "/v2/decisions/" + result["id"]
+    endpoint = url + "/investigate"
+    baseline = api.get(url).json()
+    assert "conversation_id" not in api.post(endpoint).json()
+    first = api.post(endpoint, json={"remember": True}).raise_for_status().json()
+    key = first["conversation_id"]
+    follow = {"conversation_id": key}
+    assert api.post(endpoint, json={**follow, "previous": {"verdict": "pass"}}).status_code == 422
+    monkeypatch.setenv("AETHERIS_OLLAMA_MODEL", "first:local")
+    monkeypatch.setattr(agent, "health", lambda *_: {"status": "review", "source": "prometheus"})
+    calls = []
+
+    def answer(model, schema, prompt, data, budget=48):
+        calls.append((model, data["signals"]))
+        if model == "second:local":
+            raise httpx.ReadTimeout("unavailable")
+        if "available" in data:
+            return {"next": data["available"][0]}
+        return {"hypothesis": "Unverified prose", "evidence": ["release"]}
+
+    monkeypatch.setattr(agent, "ask", answer)
+    second = api.post(endpoint, json=follow).raise_for_status().json()
+    assert second["model_note"] and second["conversation_id"] == key
+    assert "runtime_status" in second["changed_signals"]
+    assert len(calls) == 3
+    previous = calls[0][1]["previous"]
+    assert previous["runtime_status"] == "unavailable"
+    assert all(s["previous"] == previous for _, s in calls)
+    assert "tickets" not in json.dumps(calls) and result["id"] not in json.dumps(calls)
+
+    monkeypatch.setenv("AETHERIS_OLLAMA_MODEL", "second:local")
+    monkeypatch.setattr(agent, "health", lambda *_: {"status": "unavailable"})
+    third = api.post(endpoint, json=follow).raise_for_status().json()
+    assert third["fallback"] and third["planner"] == "rules"
+    assert "runtime_status" in third["changed_signals"]
+    assert calls[-1][1]["previous"]["runtime_status"] == "review"
+    assert "previous" not in calls[-1][1]["previous"]
+    assert "Unverified prose" not in json.dumps(calls)
+    assert api.get(url).json() == baseline
+    assert api.post(endpoint + "/forget", json=follow).is_success
+    assert api.post(endpoint, json=follow).status_code == 404
+
+
+def test_investigation_scope_expiration_and_stale_completion():
+    from fastapi import HTTPException
+
+    from sightline.investigation_memory import Investigations, scope
+    from sightline.security import Principal
+
+    user = Principal("a", "analyst", None, frozenset({"read"}))
+    record = {"request": {"service": "svc"}, "id": "case", "sha256": "digest"}
+    owner = scope(user, record)
+    memory = Investigations(capacity=1)
+    key = memory.save(owner, None, None, {"samples": 2})
+    for index in range(len(owner)):
+        other = (*owner[:index], "other", *owner[index + 1 :])
+        with pytest.raises(HTTPException) as denied:
+            memory.read(other, key)
+        assert denied.value.status_code == 404
+    prior = memory.read(owner, key)
+    memory.save(owner, key, prior, {"samples": 3})
+    with pytest.raises(HTTPException) as changed:
+        memory.save(owner, key, prior, {"samples": 4})
+    assert changed.value.status_code == 409
+    memory.save(owner, None, None, {})
+    with pytest.raises(HTTPException):
+        memory.read(owner, key)
+    expired = Investigations(ttl=0)
+    with pytest.raises(HTTPException):
+        expired.read(owner, expired.save(owner, None, None, {}))
