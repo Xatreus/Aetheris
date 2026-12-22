@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aetheris · Prompt tester</title>
+    <link rel="stylesheet" href="/studio.css" />
+    <script defer src="/studio.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="brand" href="/dashboard"
+          ><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M2 30 16 4h6L8 30Zm10 0 10-19 12 19h-7l-5-9-4 9Z"
+            />
+            <circle cx="29" cy="7" r="3.3" fill="#43d6b5" /></svg
+          >Aetheris</a
+        >
+        <nav>
+          <a class="active" href="#tester"
+            ><i data-icon="test"></i>Prompt tester</a
+          >
+          <button id="library"><i data-icon="folder"></i>Saved tests</button>
+          <a href="/releases"><i data-icon="history"></i>Releases</a>
+        </nav>
+        <div class="row tools">
+          <button id="settings">
+            <span class="dot" id="dot"></span><span id="count">Providers</span
+            ><i data-icon="settings"></i>
+          </button>
+          <button class="square" id="theme" aria-label="Switch theme"></button>
+          <button id="signout" hidden>Sign out</button>
+        </div>
+      </div>
+    </header>
+    <main id="tester">
+      <div class="heading row">
+        <div>
+          <h1>Test your prompts</h1>
+          <p>
+            Compare AI answers, check for mistakes and improve your
+            instructions.
+          </p>
+        </div>
+        <a id="jump" href="#assistant">Ask Aetheris</a
+        ><button id="new"><i data-icon="plus"></i>New test</button>
+      </div>
+      <div class="notice" id="notice" role="status" hidden></div>
+      <div class="layout">
+        <div class="left">
+          <form class="panel" id="editor">
+            <div class="row tabs">
+              <div class="switch">
+                <button id="live" type="button">
+                  <i data-icon="bolt"></i>Live models</button
+                ><button id="paste" type="button">
+                  <i data-icon="paste"></i>Paste answers
+                </button>
+              </div>
+              <button id="compare" class="quiet" type="button"></button>
+            </div>
+            <fieldset id="fields">
+              <div id="variants"></div>
+              <div id="caseTop" class="row">
+                <h2>Test cases <span id="amount" class="counter">1</span></h2>
+                <button type="button" id="import" class="quiet">
+                  <i data-icon="upload"></i>Import JSONL
+                </button>
+              </div>
+              <div id="cases"></div>
+              <button id="add" type="button" class="quiet">
+                <i data-icon="plus"></i>Add test case
+              </button>
+            </fieldset>
+            <div class="row runbar">
+              <small id="hint"></small>
+              <button id="run" class="primary"></button>
+              <button id="stop" type="button" hidden>Stop</button>
+            </div>
+          </form>
+          <div id="progress" role="status"></div>
+          <section id="results" class="panel" hidden>
+            <div class="row">
+              <h2 tabindex="-1" id="resultTitle">Results</h2>
+              <div class="row">
+                <button id="save"><i data-icon="bookmark"></i>Save test</button
+                ><button id="export"><i data-icon="download"></i>Export</button>
+              </div>
+            </div>
+            <div id="report"></div>
+          </section>
+        </div>
+        <aside class="panel" id="assistant">
+          <div class="row chathead">
+            <h2>
+              <span class="spark"><i data-icon="spark"></i></span>Ask Aetheris
+            </h2>
+            <button id="clear" class="quiet" title="Clear conversation">
+              <i data-icon="reset"></i>Clear
+            </button>
+          </div>
+          <div id="feed">
+            <div id="intro">
+              <h3>What are you testing?</h3>
+              <p>
+                Tell me what your AI should do. I can help you write a prompt,
+                find edge cases or explain a failed check.
+              </p>
+              <div id="suggestions">
+                <button type="button">
+                  Help me write instructions<i data-icon="arrow"></i>
+                </button>
+                <button type="button">
+                  Find an edge case<i data-icon="arrow"></i>
+                </button>
+                <button type="button">
+                  Explain my results<i data-icon="arrow"></i>
+                </button>
+              </div>
+            </div>
+            <div id="thread" role="log" aria-live="polite"></div>
+          </div>
+          <form id="chat">
+            <div class="row context">
+              <label
+                ><input id="attach" type="checkbox" /> Include current
+                test</label
+              ><span id="memory"></span>
+            </div>
+            <div class="compose">
+              <textarea
+                rows="2"
+                required
+                id="question"
+                maxlength="8000"
+                aria-label="Ask Aetheris"
+                placeholder="Ask a question…"
+              ></textarea>
+              <div class="row">
+                <select id="preferred" aria-label="Chat provider"></select>
+                <button class="primary" id="send">
+                  Send <i data-icon="send"></i>
+                </button>
+              </div>
+            </div>
+            <label class="fallback"
+              ><input type="checkbox" id="fallback" checked /> Automatic
+              fallback</label
+            >
+            <small id="privacy"></small>
+          </form>
+        </aside>
+      </div>
+    </main>
+    <dialog id="modal" aria-labelledby="modalTitle">
+      <div class="row">
+        <h2 id="modalTitle"></h2>
+        <button id="close" class="square" aria-label="Close">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div id="body"></div>
+      <p id="feedback" role="status"></p>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

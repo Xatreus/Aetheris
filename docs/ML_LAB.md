@@ -8,7 +8,7 @@ From `apps/control-plane`, run the lab with [uv](https://docs.astral.sh/uv/). Th
 uv run --locked --extra ml python -m sightline.lab --serve
 ```
 
-Open [Release review](http://127.0.0.1:8000/dashboard). Use the release selector to compare the two candidates. **Model history** connects each decision to an MLflow version. **Try models** resizes a drawing to 64 integer intensities and posts them to the local service. A drawing is a quick demonstration and does not enter the benchmark.
+Open [Release review](http://127.0.0.1:8000/releases). Use the release selector to compare the two candidates. **Model history** connects each decision to an MLflow version. **Try models** resizes a drawing to 64 integer intensities and posts them to the local service. A drawing is a quick demonstration and does not enter the benchmark.
 
 Stop the server with Ctrl+C. Add `--reuse` to the same command to serve the last saved models. Omit `--serve` to train once and print JSON. Use `--workspace PATH` for a separate experiment and `--port 8765` to change the loopback port. Running the trainer again creates new versions. Keep the workspace private and in place because artifact paths are absolute.
 

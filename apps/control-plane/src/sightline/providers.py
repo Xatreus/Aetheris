@@ -1,6 +1,7 @@
 """Fixed destinations and provider-independent context for investigation and replay."""
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -16,12 +17,15 @@ from .security import unique
 # Xatreus/NexPilot b3c1be6, default backup order. Hosts are never supplied by clients.
 MODELS = {
     "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen"),
-    "zai": ("https://api.z.ai/api/paas/v4", "glm-4.7-flash"),
-    "nvidia": ("https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct"),
+    "gemini": (
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "gemini-flash-lite-latest",
+    ),
+    "zai": ("https://api.z.ai/api/paas/v4", "glm-4.5-flash"),
+    "nvidia": ("https://integrate.api.nvidia.com/v1", "poolside/laguna-xs-2.1"),
     "cloudflare": (
         "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1",
-        "@cf/google/gemma-4-26b-a4b-it",
+        "@cf/openai/gpt-oss-120b",
     ),
 }
 requests = Counter("aetheris_provider_calls", "Agent calls", ["provider", "outcome"])
@@ -48,15 +52,19 @@ def order():
 
 
 def configured(name):
-    base, default = MODELS[name]
+    _, default = MODELS[name]
     model = os.getenv(name.upper() + "_MODEL") or default
     key = os.getenv(name.upper() + "_API_KEY", "")
+    return build(name, key, model, os.getenv("CLOUDFLARE_ACCOUNT_ID", ""))
+
+
+def build(name, key, model, account=""):
+    base = MODELS[name][0]
     if not re.fullmatch(r"[!-~]{8,1024}", key) or not re.fullmatch(
         r"[@\w./:-]{1,160}", model, re.ASCII
     ):
         return None
     if name == "cloudflare":
-        account = os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
         if not re.fullmatch("[a-fA-F0-9]{32}", account):
             return None
         base = base.format(account=account)
@@ -186,13 +194,23 @@ class Route:
         ]
         if sensitive(messages[1]["content"]):
             raise ValueError("Sensitive context")
+        return self.dispatch(
+            messages,
+            schema,
+            lambda content: validate(parse(content)),
+            "plan" if "available" in data else "answer",
+        )
+
+    def dispatch(self, messages, schema=None, decode=str.strip, step="answer"):
+        """Reuse the exact same conversation on each attempt, including plain text turns."""
         while self.pending:
             spec = self.pending[0]
             name = spec.name
-            attempt = {"provider": name, "step": "plan" if "available" in data else "answer"}
+            attempt = {"provider": name, "step": step}
+            identity = (name, hashlib.sha256(spec.key.encode()).digest())
             self.attempts.append(attempt)
             with lock:
-                cooling = cooldowns.get(name, 0) > time.monotonic()
+                cooling = cooldowns.get(identity, 0) > time.monotonic()
             budget = min(20, (self.deadline - time.monotonic()) / len(self.pending))
             if cooling or budget < 0.1 or not slots.acquire(blocking=False):
                 attempt["status"] = (
@@ -204,7 +222,7 @@ class Route:
                     attempt["usage"] = usage
                     for kind, count in usage.items():
                         tokens.labels(name, kind).inc(count)
-                    result = validate(parse(content))
+                    result = decode(content)
                     attempt["status"] = "ok"
                     self.used = name
                     return result
@@ -212,8 +230,11 @@ class Route:
                     attempt["status"] = exc.reason
                     if exc.delay:
                         with lock:
-                            cooldowns[name] = max(
-                                cooldowns.get(name, 0), time.monotonic() + exc.delay
+                            now = time.monotonic()
+                            for key in [key for key, end in cooldowns.items() if end <= now]:
+                                del cooldowns[key]
+                            cooldowns[identity] = max(
+                                cooldowns.get(identity, 0), time.monotonic() + exc.delay
                             )
                 except (TimeoutError, httpx.TimeoutException):
                     attempt["status"] = "timeout"

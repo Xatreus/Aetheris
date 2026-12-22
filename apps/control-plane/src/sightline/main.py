@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import __version__, agent, comparison, dashboard, db, drift, live, runs
+from . import __version__, agent, comparison, dashboard, db, drift, live, runs, studio
 from .investigation import investigate
 from .investigation_memory import StoredInvestigations
 from .policy import DEFAULT_POLICY, evaluate_release
@@ -50,18 +50,29 @@ class Guard(BaseHTTPMiddleware):
                 request.state.user = await run_in_threadpool(
                     request.app.state.access.authenticate, request
                 )
+                if (
+                    request.url.path.startswith("/v2/studio/")
+                    and not request.app.state.access.users
+                    and request.url.hostname not in {"127.0.0.1", "localhost", "::1", "testserver"}
+                ):
+                    raise HTTPException(403, "Local workspace requires loopback")
+                if (
+                    request.method in {"POST", "PUT", "PATCH", "DELETE"}
+                    and not request.app.state.access.users
+                ):
+                    origin = request.headers.get("origin")
+                    if origin and origin != str(request.base_url).rstrip("/"):
+                        raise HTTPException(403, "Cross-origin writes denied")
+                    if (
+                        os.getenv("AETHERIS_AI_TENANT") or request.url.path.endswith("/investigate")
+                    ) and request.url.hostname not in {
+                        "127.0.0.1",
+                        "localhost",
+                        "::1",
+                        "testserver",
+                    }:
+                        raise HTTPException(403, "Local hosted AI requires loopback")
                 if request.method in {"POST", "PUT", "PATCH"}:
-                    if not request.app.state.access.users:
-                        origin = request.headers.get("origin")
-                        if origin and origin != str(request.base_url).rstrip("/"):
-                            raise HTTPException(403, "Cross-origin writes denied")
-                        if os.getenv("AETHERIS_AI_TENANT") and request.url.hostname not in {
-                            "127.0.0.1",
-                            "localhost",
-                            "::1",
-                            "testserver",
-                        }:
-                            raise HTTPException(403, "Local hosted AI requires loopback")
                     length = request.headers.get("content-length", "")
                     if not length.isdecimal() or len(length) > 10 or int(length) > MAX_BODY:
                         raise HTTPException(413, "Bounded Content-Length required")
@@ -95,6 +106,7 @@ def build():
         drift.router,
         agent.router,
         dashboard.router,
+        studio.router,
     ):
         app.include_router(router)
     return app

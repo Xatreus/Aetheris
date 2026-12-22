@@ -2,7 +2,17 @@
 
 [![CI](https://github.com/Xatreus/Aetheris/actions/workflows/ci.yml/badge.svg)](https://github.com/Xatreus/Aetheris/actions/workflows/ci.yml)
 
-**A faster classifier scored 95.87% accuracy. Should it replace the current model?**
+**Test a prompt with your own examples, compare two answers and investigate failures.**
+
+Open the prompt tester on a fresh install with Python 3.11+ and uv from the repository root.
+
+```sh
+uv run --project apps/control-plane --locked python scripts/local.py serve
+```
+
+On Windows with the project environment already installed, run `.\apps\control-plane\.venv\Scripts\python.exe scripts/local.py serve`. Open [Aetheris](http://127.0.0.1:8000/dashboard) and choose **Paste answers** for local checks, or **Add API keys** for live tests. Try **Compare models** to run a second model or change instructions on the same model. Ask Aetheris can suggest a hard case, explain a failure or draft revised instructions. See [the workspace guide](docs/WORKSPACE.md) for data handling and imports.
+
+## Release evidence
 
 Aetheris compares two builds on the same cases, checks which groups got worse and records the release decision. In the example below, the faster classifier cleared a 90% accuracy floor. It also missed 20 images the baseline got right and recovered just one. Aetheris blocked the release.
 
@@ -25,7 +35,7 @@ cd apps/control-plane
 uv run --locked --extra ml python -m sightline.lab --serve
 ```
 
-Open [the dashboard](http://127.0.0.1:8000/dashboard). The first run installs dependencies, trains on 1,168 handwritten digits and compares predictions on 629 held-out images. Everything runs locally on CPU. No API key is required. Use `--serve --reuse` to reopen saved results.
+Open [Releases](http://127.0.0.1:8000/releases). The first run installs dependencies, trains on 1,168 handwritten digits and compares predictions on 629 held-out images. Everything runs locally on CPU. No API key is required. Use `--serve --reuse` to reopen saved results.
 
 | Build | Test accuracy | Local p95 per prediction | Decision |
 |---|---:|---:|---|

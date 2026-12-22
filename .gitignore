@@ -18,6 +18,7 @@ build/
 *.sqlite*
 reports/
 
+.aetheris-private/
 .aetheris-lab/
 mlruns/
 mlartifacts/

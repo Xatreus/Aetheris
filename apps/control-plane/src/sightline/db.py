@@ -13,6 +13,7 @@ from fastapi import HTTPException
 
 from . import schema_v1 as t
 from .migrations.versions.v002 import contexts
+from .migrations.versions.v003 import items
 
 
 def database():
@@ -33,9 +34,9 @@ def migrate(engine):
 
 def ready(engine):
     with engine.connect() as conn:
-        if MigrationContext.configure(conn).get_current_heads() != ("002",):
+        if MigrationContext.configure(conn).get_current_heads() != ("003",):
             raise RuntimeError("schema revision")
-        for table in [*t.metadata.sorted_tables, contexts]:
+        for table in [*t.metadata.sorted_tables, contexts, items]:
             conn.execute(table.select().limit(0))
 
 

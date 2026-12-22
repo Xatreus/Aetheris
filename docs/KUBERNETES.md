@@ -2,6 +2,8 @@
 
 The manifests are for a private environment with existing PostgreSQL, a trusted TLS ingress, a private metrics service, a secret manager and a registry. No step in the renderer contacts a cluster. Use independent environments per tenant. Do not deploy the development Compose database or the classifier lab.
 
+For the [interactive workspace](WORKSPACE.md), provision a stable Fernet key as `AETHERIS_VAULT_KEY` in the existing `aetheris-providers` Secret. Supply it to all API replicas and back it up separately from PostgreSQL. Recover it together with any restored database. Without a key, production cannot save tests or personal provider credentials. Give each person a distinct actor and a short-lived `read` plus `agent` identity. Limit allowed providers using `AI_FALLBACK_ORDER` and enforce egress and quotas for each destination.
+
 ## Build and render
 
 Build the runtime from `apps/control-plane` with BuildKit, run CI and scan the image, then publish through an approved private registry process. Record its immutable digest and the previous working image and schema. The checked-in image reference deliberately cannot resolve. Render with the actual registry reference.
@@ -24,8 +26,8 @@ Restrict ingress to the private TLS gateway and readiness probes. Sanitize forwa
 
 ## After staging approval
 
-1. Test backup restoration and record the database recovery point. Verify Secrets, ingress, storage encryption and network rules. Use a maintenance window for the first 001 → 002 migration. The former image checks for exactly revision 001, so old replicas can fail readiness after the change.
-2. Run server-side dry runs of the rendered manifests against staging. Apply the migration Job alone. Wait for `job/aetheris-migrate-002` to complete and verify the Alembic revision. Run [runtime grants](../infra/postgres/runtime.sql) as the owner. Remove the migration credential from the environment once the job has finished.
+1. Test backup restoration and record the database recovery point. Verify Secrets, ingress, storage encryption and network rules. Use a maintenance window for migration to 003. The former image checks for its exact schema revision, so old replicas can fail readiness after the change.
+2. Run server-side dry runs of the rendered manifests against staging. Apply the migration Job alone. Wait for `job/aetheris-migrate-003` to complete and verify the Alembic revision. Run [runtime grants](../infra/postgres/runtime.sql) as the owner. Remove the migration credential from the environment once the job has finished.
 3. Apply `runtime.yaml` and watch `deployment/sightline-control-plane`. Confirm two ready replicas, TLS-only protected routes, isolated identities and no unauthenticated workspace access. Repeat an investigation against both replicas, then forget its context. Validate the ten-minute cleanup job.
 4. Submit a known pass, a critical failure and insufficient evidence. Run the [live checks](AGENT.md) with approved synthetic data. Exercise an outage, quota exhaustion, invalid JSON, withdrawn credentials and a restore. Measure throughput and p95 at twice the expected peak, then finish the [launch checklist](OPERATIONS.md). The GitHub tests do not qualify a specific cluster.
 5. For a reviewed canary only, configure a passing decision, a monitored release and ongoing observed profiles. Unsuspend `aetheris-monitor` for this decision. Renew the evidence before expiry. Monitor failed Jobs independently, including API and webhook outages. Keep expansion under explicit operator control.

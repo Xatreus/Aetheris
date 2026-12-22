@@ -628,3 +628,22 @@ canvas {
 .ask .line { flex-wrap: wrap; gap: 10px; }
 .turn { overflow-wrap: anywhere; padding: 12px 0; }
 .turn + .turn { border-top: 1px solid var(--line); }
+
+.back { display:block; color:#c0b4ff; text-decoration:none; margin-top:14px; }
+.ask small {display:block; margin-top:10px;}
+:root.dark {
+ color-scheme:dark; color:#f2f3fc; background:#0e1017;
+ --ink:#f2f3fc; --line:#333a4d; --nav:#171a24; --muted:#a8b2ca;
+ --good:#6fdcb5; --bad:#ff9aaa; --purple:#8564fa;
+}
+.dark :is(button:not(.primary),select,input,header,.card,.hero) {
+ background:#191d29; color:var(--ink); border-color:var(--line);
+}
+.dark :is(button,select,input):hover { border-color:#aa91ff; }
+.dark :is(th,td,.card p,summary,details) {color:var(--ink)}
+.dark :is(.badge,.pill,.tag) {background:#30294d;color:#d0c1ff}
+.dark :is(.bad,.block,.fail) {background:#492532;color:var(--bad)}
+.dark :is(.good,.pass,.ship) {background:#173c37;color:var(--good)}
+.dark .hero {background:linear-gradient(115deg,#1c2030,#26233f);}
+.dark tbody tr:hover,.dark pre {background:#24283b;color:var(--ink)}
+.dark .card a {color:#c0b4ff}

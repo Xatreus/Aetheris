@@ -8,7 +8,7 @@ import httpx
 import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Request
 
-from . import comparison, db, live, providers
+from . import comparison, db, live, providers, vault
 from . import schema_v1 as t
 from .investigation_memory import Forget, Options, scope
 from .schemas import Label
@@ -242,7 +242,7 @@ def investigate(
         remaining.insert(0, "canary")
     model = os.getenv("AETHERIS_OLLAMA_MODEL", "")
     enabled = bool(re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", model)) and "cloud" not in model.lower()
-    targets = providers.available(user)
+    targets = vault.targets(engine, user)
     if preferred:
         if preferred not in {target.name for target in targets}:
             raise HTTPException(422, "Preferred provider unavailable")
@@ -386,13 +386,13 @@ def investigation(request: Request, key: Label, options: Options | None = None):
     owner = scope(user, record)
     snapshot = state.investigations.read(owner, options.conversation_id)
     previous = snapshot["signals"] if snapshot else None
-    turns = snapshot["turns"] if snapshot and providers.available(user) else []
+    turns = snapshot["turns"] if snapshot and vault.targets(state.engine, user) else []
     question = options.question
     if question is not None:
         bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
         if bearer and bearer in question:
             raise HTTPException(422, "Do not include credentials.")
-        if not providers.available(user):
+        if not vault.targets(state.engine, user):
             raise HTTPException(422, "Questions require an enabled hosted provider.")
         if not question.strip() or not question.isprintable() or providers.sensitive(question):
             raise HTTPException(

@@ -11,7 +11,7 @@ from sightline import cli
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["check", "serve", "lab"])
+    parser.add_argument("command", nargs="?", default="serve", choices=["check", "serve", "lab"])
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     os.chdir(root / "apps" / "control-plane")
