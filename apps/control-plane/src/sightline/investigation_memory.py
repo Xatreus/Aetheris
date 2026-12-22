@@ -1,4 +1,4 @@
-"""Short-lived aggregate observations for a single authorized investigation."""
+"""Short-lived aggregate observations and opt-in investigation turns for a single authorized investigation."""
 
 from typing import Annotated
 from uuid import uuid4
@@ -16,6 +16,7 @@ ConversationId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 class Options(BaseModel):
     model_config = ConfigDict(extra="forbid")
     remember: bool = False
+    preferred_provider: str | None = Field(default=None, min_length=1, max_length=16)
     question: str | None = Field(default=None, min_length=1, max_length=500)
     conversation_id: ConversationId | None = None
 

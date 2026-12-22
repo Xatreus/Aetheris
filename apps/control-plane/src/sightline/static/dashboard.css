@@ -624,3 +624,7 @@ canvas {
   border: 1px solid #c6cce0;
   border-radius: 9px;
 }
+
+.ask .line { flex-wrap: wrap; gap: 10px; }
+.turn { overflow-wrap: anywhere; padding: 12px 0; }
+.turn + .turn { border-top: 1px solid var(--line); }

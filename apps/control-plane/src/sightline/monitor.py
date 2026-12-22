@@ -56,6 +56,15 @@ def inspect(api, key, require_drift=False, investigate=False):
         "drift": "unavailable",
         "status": "hold",
     }
+    fresh = (
+        all(
+            0 <= now - record[side]["created"] <= record["policy"]["max_age_seconds"]
+            for side in ("baseline", "candidate")
+        )
+        if record["decision"] == "pass"
+        else False
+    )
+    event["replay_fresh"] = fresh
     if record["decision"] == "pass":
         window = api.post(path + "/canary", json={}, timeout=35).raise_for_status().json()
         if (
@@ -67,8 +76,10 @@ def inspect(api, key, require_drift=False, investigate=False):
         observed = next((d for d in record["drift"] if d["origin"] == "observed"), None)
         if observed:
             event["drift"] = observed["status"] if 0 <= now - observed["end"] <= 600 else "stale"
-        if event["canary"] == "within_limits" and (
-            event["drift"] == "within_limits" or (not require_drift and observed is None)
+        if (
+            fresh
+            and event["canary"] == "within_limits"
+            and (event["drift"] == "within_limits" or (not require_drift and observed is None))
         ):
             event["status"] = "healthy"
     if event["status"] == "hold":

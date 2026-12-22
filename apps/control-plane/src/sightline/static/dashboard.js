@@ -59,6 +59,8 @@ let workspace,
   record,
   report,
   conversation,
+  preferred = "",
+  exchanges = [],
   token = "",
   page = "review",
   revision = 0;
@@ -271,9 +273,11 @@ function drift() {
 function incident() {
   const providers = workspace.providers || [];
   const ask = providers.length ? `<div class="card ask">
-    <label for="question">Ask Aetheris about this release</label>
+    <div class="line"><label for="question">Ask Aetheris about this release</label>
+    <select id="preferred" aria-label="Preferred provider"><option value="">Automatic routing</option>
+    ${providers.map(name => `<option value="${esc(name)}" ${preferred===name?"selected":""}>${esc(name)} first</option>`).join("")}</select></div>
     <input id="question" type="text" maxlength="500" autocomplete="off" placeholder="Which cases should I retest first?">
-    <small>Aggregate signals, your question and up to four recent exchanges may go to ${esc(providers.join(" → "))}. Leave out personal data and secrets.</small>
+    <small>Aggregate signals, your question and up to four recent exchanges may go to ${esc(providers.join(", "))}. Leave out personal data and secrets.</small>
   </div>` : "";
   const start = `<div class="hero"><div><h2>Read-only investigation</h2><p>Inspect release evidence, recent decisions, cohort changes and request health.</p>
     <small>Continue to compare fresh signals with the previous run for this decision. Context expires after 30 minutes.</small></div>
@@ -295,6 +299,10 @@ function incident() {
       table(["Step", "Provider", "Status", "Input / output tokens"],
         report.attempts.map(a => [esc(a.step), esc(a.provider), esc(words(a.status)),
           (a.usage?.prompt_tokens ?? "—") + " / " + (a.usage?.completion_tokens ?? "—")]))) : "";
+  const thread = exchanges.length ? card("Recent questions",
+    exchanges.map(turn => `<div class="turn"><strong>${esc(turn.question)}</strong>
+    <p>${esc(turn.answer || "Only the rule-based findings were available.")}</p>
+    <small>${esc(turn.provider)} · unverified</small></div>`).join("")) : "";
   const changes = report.changed_signals;
   const comparison = changes
     ? card(
@@ -318,7 +326,7 @@ function incident() {
     start +
     comparison +
     findings +
-    interpretation + route +
+    thread + interpretation + route +
     card(
       "Recommended checks",
       `<p>${report.planner === "rules" ? "Rule-based planner" : esc(report.planner) + " planner"}${report.fallback ? " · some model output was unavailable" : ""} · human review required</p><ol>${report.recommendations.map((t) => "<li>" + esc(t) + "</li>").join("")}</ol><button id="download">Download report</button>`,
@@ -425,13 +433,17 @@ function render() {
       action("run", async () => {
         const current = revision;
         const prior = conversation;
+        const question = $("question")?.value.trim() || undefined;
+        const selection = $("preferred")?.value || "";
         const { conversation_id, ...r } = await api("decisions/" + record.id + "/investigate", {
           remember: true,
-          question: $("question")?.value.trim() || undefined,
+          question, preferred_provider: selection || undefined,
           conversation_id: prior,
         });
         if (current === revision && prior === conversation && r.decision_id === record?.id) {
           conversation = conversation_id;
+          preferred = selection;
+          if (question) exchanges = [...exchanges, {question, answer: r.model_note?.hypothesis, provider: r.answer_provider}].slice(-4);
           report = r;
           render();
         }
@@ -445,6 +457,8 @@ function render() {
         });
         if (current === revision) {
           conversation = report = null;
+          exchanges = [];
+          preferred = "";
           render();
         }
       });
@@ -492,6 +506,8 @@ async function load(service, key) {
   const id = ++revision;
   $("message").textContent = "Loading release evidence…";
   conversation = null;
+  exchanges = [];
+  preferred = "";
   report = null;
   record = null;
   view.replaceChildren();

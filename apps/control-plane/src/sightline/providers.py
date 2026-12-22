@@ -91,6 +91,13 @@ class Unavailable(Exception):
         super().__init__(reason)
 
 
+def shape(schema):
+    """Groq enforces structure. The shared validator handles array bounds."""
+    if isinstance(schema, dict):
+        return {k: shape(v) for k, v in schema.items() if k not in {"minItems", "maxItems"}}
+    return schema
+
+
 def body(spec, messages, schema=None):
     payload = {"model": spec.model, "messages": messages, "max_tokens": 1280}
     if schema and spec.name in {"gemini", "zai"}:
@@ -101,7 +108,7 @@ def body(spec, messages, schema=None):
         if schema:
             payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "investigation", "strict": True, "schema": schema},
+                "json_schema": {"name": "investigation", "strict": True, "schema": shape(schema)},
             }
     if spec.name == "zai":
         payload["thinking"] = {"type": "disabled"}

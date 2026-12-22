@@ -18,11 +18,21 @@ from sightline import db, monitor
         ("review", "within_limits", True, False),
         ("inconclusive", "within_limits", True, False),
         ("within_limits", "stale", True, False),
+        ("within_limits", "expired", False, False),
     ],
 )
 def test_monitor(monkeypatch, status, drift, require, healthy):
     key = "a" * 32
-    frozen = {"id": key, "decision": "pass", "candidate": {"version": "v1"}}
+    frozen = {
+        "id": key,
+        "decision": "pass",
+        "baseline": {"created": db.now()},
+        "policy": {"max_age_seconds": 86400},
+        "candidate": {"version": "v1", "created": db.now()},
+    }
+    if drift == "expired":
+        frozen["baseline"]["created"] -= 90000
+        drift = None
     observed = (
         [
             {

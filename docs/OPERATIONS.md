@@ -2,13 +2,13 @@
 
 ## Deployment boundary
 
-Use one service, one internal team and one private metrics backend initially. The included Compose stack uses local credentials and a database owner for developer convenience. Keep it on loopback. The Kubernetes deployment is a starting template. The Terraform directories provision no clusters. This repository does not publish an image or modify an external deployment.
+Use one service, one internal team and one private metrics backend initially. The included Compose stack uses local credentials and a database owner for developer convenience. Keep it on loopback. Use the [Kubernetes release procedure](KUBERNETES.md) to render the migration and application manifests. The Terraform directories provision no clusters. This repository does not publish an image or modify an external deployment.
 
 **Roles.** The service owner defines SLOs, acceptable workload changes and rollback targets. The ML release owner maintains the dataset, scorer and build provenance. The platform operator controls identities, backups, networking and paging. Record named contacts and a spending limit in the deployment record.
 
 ## Credentials and startup
 
-No model API key is required. The control plane never contacts a model. A production service needs its own database, identity and transport configuration.
+No model API key is required. The [agent](AGENT.md) can use an optional local model or five explicitly enabled hosted providers. A production service needs its own database, identity and transport configuration.
 
 | Setting | Purpose |
 |---|---|
@@ -34,7 +34,7 @@ Generate at least 32 random bytes for each token inside a secret manager. Delive
 }
 ```
 
-Issue a separate identity for `release`, one for `policy` and one for `read`. Production permits at most one write role per token. Keep the actor ID stable through rotation. Deploy the replacement digest alongside the original, update clients, confirm access and remove the retired digest from every replica. Test an old token after removal.
+Issue a separate identity for `release`, one for `policy` and one for `read`. Use a dedicated reader with the additional `agent` role for hosted access. Production permits at most one non-read role per token. Keep the actor ID stable through rotation. Deploy the replacement digest alongside the original, update clients, confirm access and remove the retired digest from every replica. Test an old token after removal.
 
 ## Database and release procedure
 
@@ -61,7 +61,7 @@ Collect `/metrics` using a read identity over HTTPS in production. The Compose c
 | Canary requires review | Compare release traffic and sanitized traces. Pause expansion. The human on call decides whether to route traffic back to the previous release. |
 | Missing schema or credentials | Keep the replica out of rotation. Confirm migration, secret versions and role grants. Do not switch production into local mode. |
 
-The example Prometheus retention is 15 days. Set explicit storage and queue budgets, approved telemetry and evidence lifetimes, and backup expiry before shared use. SQL evidence has no automated expiry. Archive or remove data through a reviewed tenant-scoped process that preserves required decision provenance. The service account has no delete privilege.
+The example Prometheus retention is 15 days. Set explicit storage and queue budgets, approved telemetry and evidence lifetimes, and backup expiry before shared use. SQL evidence has no automated expiry. Archive or remove data through a reviewed tenant-scoped process that preserves required decision provenance. The runtime can delete expiring investigation contexts only.
 
 ## Launch checklist
 

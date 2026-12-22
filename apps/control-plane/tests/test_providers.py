@@ -197,3 +197,68 @@ def test_probe_and_validation(ready, monkeypatch):
     monkeypatch.setenv("AI_FALLBACK_ORDER", "unknown")
     with pytest.raises(RuntimeError):
         providers.order()
+
+
+def test_origin_protection_and_automatic_follow_up(api, monkeypatch):
+    client, path = api
+    assert client.post(path, headers={"Origin": "https://outside.invalid"}).status_code == 403
+    turns = []
+
+    async def fake(self, req):
+        data = json.loads(req.content)
+        if "response_format" in data:
+            assert "maxItems" not in str(data["response_format"])
+        turn = json.loads(data["messages"][1]["content"])
+        turns.append(turn)
+        return reply(answer(turn))
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake)
+    first = client.post(path, json={"remember": True}).raise_for_status().json()
+    monkeypatch.setenv("AI_FALLBACK_ORDER", "nvidia")
+    second = (
+        client.post(
+            path,
+            json={"conversation_id": first["conversation_id"], "question": "Explain that finding."},
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert second["answer_provider"] == "nvidia"
+    assert turns[-1]["signals"]["history"][0]["answer"] == first["model_note"]
+
+
+def test_handoff_harness(ready, monkeypatch):
+    import runpy
+    from pathlib import Path
+
+    verify = runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts/live_check.py"))[
+        "verify"
+    ]
+
+    async def fake(self, req):
+        data = json.loads(req.content)
+        turn = json.loads(data["messages"][1]["content"])
+        if "groq" not in req.url.host:
+            assert turn["signals"]["history"][-1]["answer"]["hypothesis"]
+        return reply(answer(turn))
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake)
+    monkeypatch.setenv("AI_FALLBACK_ORDER", ",".join(providers.MODELS))
+    with TestClient(app) as client:
+        assert verify(client, providers.order()) == 0
+
+
+def test_preference_cannot_add_a_destination(api, monkeypatch):
+    client, path = api
+    monkeypatch.setenv("AI_FALLBACK_ORDER", "gemini,zai")
+    assert client.post(path, json={"preferred_provider": "groq"}).status_code == 422
+
+    async def fake(self, req):
+        if req.url.host == "api.z.ai":
+            return httpx.Response(429)
+        return reply(answer(json.loads(json.loads(req.content)["messages"][-1]["content"])))
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake)
+    report = client.post(path, json={"preferred_provider": "zai"}).raise_for_status().json()
+    assert [a["provider"] for a in report["attempts"][:2]] == ["zai", "gemini"]
+    assert report["answer_provider"] == "gemini"

@@ -164,7 +164,9 @@ def health(user, record, production):
     return {"status": "unavailable"}
 
 
-def investigate(record, user, engine, production, previous=None, question=None, turns=None):
+def investigate(
+    record, user, engine, production, previous=None, question=None, turns=None, preferred=None
+):
     analysis = record.get("quality_analysis") or {}
     failures = record["reasons"]
     signals = {
@@ -240,7 +242,12 @@ def investigate(record, user, engine, production, previous=None, question=None, 
         remaining.insert(0, "canary")
     model = os.getenv("AETHERIS_OLLAMA_MODEL", "")
     enabled = bool(re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", model)) and "cloud" not in model.lower()
-    route = providers.Route(providers.available(user))
+    targets = providers.available(user)
+    if preferred:
+        if preferred not in {target.name for target in targets}:
+            raise HTTPException(422, "Preferred provider unavailable")
+        targets.sort(key=lambda target: target.name != preferred)
+    route = providers.Route(targets)
     if route.pending:
         model = route
         enabled = True
@@ -382,6 +389,9 @@ def investigation(request: Request, key: Label, options: Options | None = None):
     turns = snapshot["turns"] if snapshot and providers.available(user) else []
     question = options.question
     if question is not None:
+        bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if bearer and bearer in question:
+            raise HTTPException(422, "Do not include credentials.")
         if not providers.available(user):
             raise HTTPException(422, "Questions require an enabled hosted provider.")
         if not question.strip() or not question.isprintable() or providers.sensitive(question):
@@ -389,7 +399,14 @@ def investigation(request: Request, key: Label, options: Options | None = None):
                 422, "Use a short question without credentials, links or personal data."
             )
     report, signals = investigate(
-        record, user, state.engine, state.access.production, previous, question, turns
+        record,
+        user,
+        state.engine,
+        state.access.production,
+        previous,
+        question,
+        turns,
+        options.preferred_provider,
     )
     if options.remember or options.conversation_id:
         if question or (report["attempts"] and report["model_note"]):
