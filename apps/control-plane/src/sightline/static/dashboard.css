@@ -614,3 +614,17 @@ canvas {
     margin: 0;
   }
 }
+
+.ask label { display: block; font-weight: 650; }
+.ask input {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid #c6cce0;
+  border-radius: 9px;
+}
+
+.ask .line { flex-wrap: wrap; gap: 10px; }
+.turn { overflow-wrap: anywhere; padding: 12px 0; }
+.turn + .turn { border-top: 1px solid var(--line); }

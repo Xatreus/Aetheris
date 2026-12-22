@@ -5,6 +5,11 @@ metadata:
   namespace: sightline
 spec:
   replicas: 2
+  minReadySeconds: 10
+  progressDeadlineSeconds: 300
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
   selector:
     matchLabels: {app: sightline-control-plane}
   template:
@@ -12,15 +17,24 @@ spec:
       labels: {app: sightline-control-plane}
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 130
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: sightline-control-plane}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: control-plane
-          image: ghcr.io/xatreus/aetheris-control-plane:0.2.0
+          image: aetheris.invalid/control-plane:replace
           imagePullPolicy: Always
           ports: [{containerPort: 8000}]
+          envFrom:
+            - secretRef: {name: aetheris-providers, optional: true}
           env:
             - {name: AETHERIS_MODE, value: production}
             - name: AETHERIS_IDENTITIES
@@ -33,6 +47,7 @@ spec:
               valueFrom: {secretKeyRef: {name: aetheris-workloads, key: proxy-addresses}}
             - name: DATABASE_URL
               valueFrom: {secretKeyRef: {name: sightline-database, key: database-url}}
+          startupProbe: {httpGet: {path: /ready, port: 8000}, failureThreshold: 30, periodSeconds: 3}
           readinessProbe: {httpGet: {path: /ready, port: 8000}, initialDelaySeconds: 5, periodSeconds: 10}
           livenessProbe: {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 10, periodSeconds: 20}
           resources:

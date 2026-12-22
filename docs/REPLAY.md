@@ -1,5 +1,7 @@
 # Release evidence and CI
 
+The [Python runner and JSONL guide](AGENT.md) describes critical cases, pinned model replay, cost and token budgets and custom scorers.
+
 Use a trusted runner to execute the same workload against both builds. The runner owns the model-specific adapter and evaluator. Aetheris receives bounded measurements. It never executes submitted models, contacts arbitrary URLs or loads uploaded code.
 
 ## Keyless local example

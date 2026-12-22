@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from . import db
+from . import db, providers
 from . import schema_v1 as t
 from .schemas import Label, Strict
 
@@ -68,6 +68,7 @@ def workspace(request: Request, service: Label | None = None):
             )
     return {
         "services": services,
+        "providers": [spec.name for spec in providers.available(user)],
         "service": selected,
         "decisions": history,
         "can_predict": bool(getattr(request.app.state, "classifiers", None))

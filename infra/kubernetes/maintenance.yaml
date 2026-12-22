@@ -1,0 +1,72 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: aetheris-purge}
+spec:
+  schedule: "*/10 * * * *"
+  suspend: false
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 200
+      backoffLimit: 0
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: job
+              image: aetheris.invalid/control-plane:replace
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: 500m, memory: 256Mi}
+              command: ["python", "-m", "sightline.cli"]
+              args: ["purge-contexts"]
+              env:
+                - name: DATABASE_URL
+                  valueFrom: {secretKeyRef: {name: sightline-database, key: database-url}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: aetheris-monitor}
+spec:
+  schedule: "*/5 * * * *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 200
+      backoffLimit: 0
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: job
+              image: aetheris.invalid/control-plane:replace
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: 500m, memory: 256Mi}
+              command: ["python", "-m", "sightline.cli"]
+              args: ["monitor", "$(AETHERIS_DECISION)", "--require-drift"]
+              envFrom:
+                - secretRef: {name: aetheris-monitor}

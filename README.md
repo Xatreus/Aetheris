@@ -10,6 +10,12 @@ Aetheris compares two builds on the same cases, checks which groups got worse an
 
 ![Aetheris release review showing a blocked classifier and accuracy for each digit](docs/dashboard.png)
 
+## Investigate a real service
+
+[Configure the five providers and run a live handoff check](docs/AGENT.md) · [Try the edge-case dataset](examples/edge-cases.jsonl) · [Prepare Kubernetes and PostgreSQL](docs/KUBERNETES.md)
+
+The v2 agent supports Groq, Gemini, Z.ai, NVIDIA and Cloudflare in order. It retries failed steps with the same context and keeps scoped conversation history in SQL. A deterministic release gate checks critical cases, regression counts, latency, quality, cost and token budgets. The Python runner accepts JSONL assertions and custom scorers. Hosted access is opt-in. Run locally without credentials to keep investigations rule-based.
+
 ## Train and compare three classifiers
 
 From the repository root with Python 3.11+ and [uv](https://docs.astral.sh/uv/) installed, run
@@ -34,7 +40,7 @@ These are measurements from one Windows run. Timings and decisions can vary with
 3. Run **Investigation** to inspect the evidence and download a report. Rules work offline. An optional local Ollama model can prioritize checks and suggest an explanation for human review.
 4. Use **Try models** to draw a digit and compare the three saved classifiers.
 
-**Private pilot · control plane 0.3.0 · Node SDK 0.3.0.** Keep the lab on loopback. Follow the [qualification checklist](docs/OPERATIONS.md) before enabling enforcement. Aetheris leaves deployment and rollback to a human operator.
+**Release candidate · control plane 0.4.0 · Node SDK 0.3.0.** Keep the lab on loopback. Follow the [qualification checklist](docs/OPERATIONS.md) before enabling enforcement. Aetheris leaves deployment and rollback to a human operator.
 
 ## Test a service with synthetic fixtures
 

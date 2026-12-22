@@ -12,6 +12,7 @@ from alembic.runtime.migration import MigrationContext
 from fastapi import HTTPException
 
 from . import schema_v1 as t
+from .migrations.versions.v002 import contexts
 
 
 def database():
@@ -32,9 +33,9 @@ def migrate(engine):
 
 def ready(engine):
     with engine.connect() as conn:
-        if MigrationContext.configure(conn).get_current_heads() != ("001",):
+        if MigrationContext.configure(conn).get_current_heads() != ("002",):
             raise RuntimeError("schema revision")
-        for table in t.metadata.sorted_tables:
+        for table in [*t.metadata.sorted_tables, contexts]:
             conn.execute(table.select().limit(0))
 
 

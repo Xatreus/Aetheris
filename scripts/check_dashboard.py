@@ -7,12 +7,27 @@ import socket
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import uvicorn
 from playwright.sync_api import sync_playwright
 
 
+async def synthetic(spec, messages, schema, timeout):
+    turn = json.loads(messages[-1]["content"])
+    if "available" in turn:
+        return json.dumps({"next": turn["available"][0]}), {}
+    history = turn["signals"].get("history", [])
+    note = (
+        "Question retained"
+        if history and history[-1]["question"] == "What changed?"
+        else "Check the measured release."
+    )
+    return json.dumps({"hypothesis": note, "evidence": ["release"]}), {}
+
+
 def verify(root, output, channel):
+    from sightline import providers
     from sightline.benchmark import benchmark
     from sightline.lab import load_classifiers
     from sightline.main import app
@@ -22,6 +37,7 @@ def verify(root, output, channel):
     os.environ["DATABASE_URL"] = "sqlite:///" + (root / "decisions.db").as_posix()
     os.environ.pop("AETHERIS_PROMETHEUS_URL", None)
     os.environ.pop("AETHERIS_OLLAMA_MODEL", None)
+    os.environ.pop("AETHERIS_AI_TENANT", None)
     app.state.classifiers = load_classifiers(root)
     output.mkdir(exist_ok=True, parents=True)
     with socket.socket() as sock:
@@ -78,6 +94,33 @@ def verify(root, output, channel):
                 assert "conversation_id" not in report
                 page.get_by_role("button", name="Clear context").click()
                 page.get_by_role("button", name="Run investigation").wait_for()
+                with (
+                    patch.object(
+                        providers,
+                        "available",
+                        return_value=[
+                            providers.Provider(n, "fake", "https://example.invalid", "synthetic")
+                            for n in ("groq", "gemini")
+                        ],
+                    ),
+                    patch.object(providers, "complete", new=synthetic),
+                ):
+                    page.reload()
+                    page.get_by_role("link", name="Investigation").click()
+                    page.get_by_label("Preferred provider").select_option("gemini")
+                    page.locator("#question").fill("What changed?")
+                    page.locator("#run").click()
+                    page.get_by_text("Recent questions").wait_for()
+                    assert "gemini" in page.locator(".turn").inner_text()
+                    page.get_by_label("Preferred provider").select_option("groq")
+                    page.locator("#question").fill("Which check should I repeat?")
+                    page.locator("#run").click()
+                    page.locator(".turn").nth(1).wait_for()
+                    assert "groq" in page.locator(".turn").nth(1).inner_text()
+                    assert "Question retained" in page.locator(".turn").nth(1).inner_text()
+                    page.screenshot(path=output / "handoff.png", full_page=True)
+                    page.locator("#forget").click()
+                    page.get_by_text("Recent questions").wait_for(state="hidden")
                 page.get_by_role("link", name="Try models").click()
                 page.get_by_role("button", name="Try a sample").click()
                 page.get_by_role("button", name="Predict").click()

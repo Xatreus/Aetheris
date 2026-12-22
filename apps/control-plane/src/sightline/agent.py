@@ -8,7 +8,7 @@ import httpx
 import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Request
 
-from . import comparison, db, live
+from . import comparison, db, live, providers
 from . import schema_v1 as t
 from .investigation_memory import Forget, Options, scope
 from .schemas import Label
@@ -16,6 +16,8 @@ from .schemas import Label
 router = APIRouter(prefix="/v2/decisions")
 
 ACTIONS = {
+    "critical": "Replay each failed critical case in isolation and verify the expected outcome before promotion.",
+    "budget": "Check the token and cost limits against the release workload.",
     "groups": "Review newly incorrect examples in the worst affected cohort and check its labels.",
     "quality": "Reproduce lost cases with the same preprocessing, artifact and evaluator.",
     "runtime": "Check request traces and dependency timings for the measured release.",
@@ -44,6 +46,12 @@ def ask(model, schema, prompt, signals, budget=48):
     return json.loads(data["message"]["content"])
 
 
+def generate(model, schema, prompt, data, validate, budget=48):
+    if isinstance(model, providers.Route):
+        return model.run(prompt, data, schema, validate)
+    return validate(ask(model, schema, prompt, data, budget))
+
+
 def plan(model, remaining, observed):
     schema = {
         "type": "object",
@@ -51,23 +59,31 @@ def plan(model, remaining, observed):
         "required": ["next"],
         "additionalProperties": False,
     }
-    parsed = ask(
+
+    def accept(parsed):
+        if (
+            not isinstance(parsed, dict)
+            or set(parsed) != {"next"}
+            or parsed["next"] not in remaining
+        ):
+            raise ValueError("Unrecognized tool")
+        return parsed["next"]
+
+    return generate(
         model,
         schema,
         "Choose the next release evidence source to investigate. Previous signals are historical "
         "context only. Always check current evidence. Return only JSON.",
         {"signals": observed, "available": remaining},
+        accept,
     )
-    if not isinstance(parsed, dict) or set(parsed) != {"next"} or parsed["next"] not in remaining:
-        raise ValueError("Unrecognized tool")
-    return parsed["next"]
 
 
 def hypothesis(model, signals, tools):
     schema = {
         "type": "object",
         "properties": {
-            "hypothesis": {"type": "string", "minLength": 1, "maxLength": 400},
+            "hypothesis": {"type": "string"},
             "evidence": {
                 "type": "array",
                 "items": {"type": "string", "enum": tools},
@@ -78,23 +94,28 @@ def hypothesis(model, signals, tools):
         "required": ["hypothesis", "evidence"],
         "additionalProperties": False,
     }
-    item = ask(
+    return generate(
         model,
         schema,
-        "Suggest one tentative explanation for the release evidence, in plain language. "
+        "Answer the current question if present, otherwise explain the most important signal. Offer a specific next check. Use plain language under 800 characters. State uncertainty. "
         "Cite the relevant tools. Controlled shifts are experiments. Never claim a live incident "
         "without live evidence. Use previous signals only for comparison. Base the hypothesis on "
         "current evidence. Do not give commands or change the verdict. Return only JSON.",
         {"signals": signals, "tools": tools},
-        192,
+        lambda item: validate_note(item, tools),
+        320,
     )
+
+
+def validate_note(item, tools):
     if not isinstance(item, dict) or set(item) != {"hypothesis", "evidence"}:
         raise ValueError("Unexpected response")
     note, refs = item["hypothesis"], item["evidence"]
     if (
         not isinstance(note, str)
-        or not 1 <= len(note.strip()) <= 400
+        or not 1 <= len(note.strip()) <= 800
         or not note.isprintable()
+        or providers.sensitive(note)
         or "://" in note
         or not isinstance(refs, list)
         or not 1 <= len(refs) <= 4
@@ -143,7 +164,9 @@ def health(user, record, production):
     return {"status": "unavailable"}
 
 
-def investigate(record, user, engine, production, previous=None):
+def investigate(
+    record, user, engine, production, previous=None, question=None, turns=None, preferred=None
+):
     analysis = record.get("quality_analysis") or {}
     failures = record["reasons"]
     signals = {
@@ -158,9 +181,41 @@ def investigate(record, user, engine, production, previous=None):
     # Never nest a previous investigation inside a new snapshot. Keep the prior
     # aggregates separate while the planner acquires current evidence.
     def observed():
-        return {**signals, "previous": previous} if previous is not None else signals.copy()
+        context = signals.copy()
+        if previous is not None:
+            context["previous"] = previous
+        if question:
+            context["question"] = question
+        if turns:
+            context["history"] = turns
+        return context
 
     findings = []
+    if record.get("candidate"):
+        for side in ("baseline", "candidate"):
+            for field in (
+                "p95_ms",
+                "error_rate",
+                "quality",
+                "max_ms",
+                "timeouts",
+                "total_tokens",
+                "cost_usd",
+            ):
+                if (value := record[side].get(field)) is not None:
+                    signals[side + "_" + field] = value
+    signals["failed_checks"] = failures
+    signals["limits"] = {k: v for k, v in record["policy"].items() if type(v) in (int, float)}
+
+    if edges := record.get("edge_cases"):
+        signals.update(
+            critical_cases=edges["critical"],
+            critical_failures=edges["failed"],
+            regressions=edges["regressions"],
+        )
+        if edges["critical"]:
+            findings.append(f"{edges['failed']} of {edges['critical']} critical cases failed.")
+
     if overall := analysis.get("overall"):
         signals.update(quality_delta=overall["delta"], samples=overall["n"])
         findings.append(
@@ -187,6 +242,15 @@ def investigate(record, user, engine, production, previous=None):
         remaining.insert(0, "canary")
     model = os.getenv("AETHERIS_OLLAMA_MODEL", "")
     enabled = bool(re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", model)) and "cloud" not in model.lower()
+    targets = providers.available(user)
+    if preferred:
+        if preferred not in {target.name for target in targets}:
+            raise HTTPException(422, "Preferred provider unavailable")
+        targets.sort(key=lambda target: target.name != preferred)
+    route = providers.Route(targets)
+    if route.pending:
+        model = route
+        enabled = True
     fallback = bool(model and not enabled)
     trace = [
         {
@@ -202,6 +266,16 @@ def investigate(record, user, engine, production, previous=None):
         advice.append("quality")
     if signals["errors"] or signals["latency"]:
         advice.append("runtime")
+    if "regression_count" in failures:
+        advice.insert(0, "quality")
+    if "critical_cases" in failures:
+        advice.insert(0, "critical")
+    if set(failures) & {"cost", "tokens"}:
+        advice.append("budget")
+    if "max_latency" in failures:
+        advice.append("runtime")
+    if record.get("edge_cases", {}).get("examples"):
+        remaining.insert(0, "edge_cases")
     steps = 0
     while remaining:
         name = remaining[0]
@@ -210,12 +284,15 @@ def investigate(record, user, engine, production, previous=None):
             try:
                 name = plan(model, list(remaining), observed())
                 steps += 1
-                planner = "ollama"
+                planner = route.used or "ollama"
             except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError):
                 fallback = True
                 enabled = False
         remaining.remove(name)
-        if name == "history":
+        if name == "edge_cases":
+            data = record["edge_cases"]
+            signals["failure_categories"] = data["categories"]
+        elif name == "history":
             data = history(engine, user, record)
             signals["previous_blocks"] = data["blocked"]
         elif name == "cohorts":
@@ -251,6 +328,9 @@ def investigate(record, user, engine, production, previous=None):
                 advice.append("missing")
         else:
             data = health(user, record, production)
+            for field in ("error_rate", "p95_ms", "burn_5m", "estimated_requests"):
+                if field in data:
+                    signals["live_" + field] = data[field]
             signals.update(
                 runtime_status=data["status"], runtime_source=data.get("source", "unavailable")
             )
@@ -278,8 +358,13 @@ def investigate(record, user, engine, production, previous=None):
         "decision_id": record["id"],
         "decision_sha256": record["sha256"],
         "verdict": record["decision"],
-        "planner": "ollama" if steps else "rules",
-        "fallback": fallback,
+        "planner": next(
+            (step["planner"] for step in trace if step.get("planner") not in (None, "rules")),
+            "rules",
+        ),
+        "answer_provider": (route.used or "ollama") if note else "rules",
+        "attempts": route.attempts,
+        "fallback": fallback or any(item["status"] != "ok" for item in route.attempts),
         "observations": trace,
         "recommendations": [ACTIONS[key] for key in dict.fromkeys(advice or ["steady"])],
         "human_review_required": True,
@@ -299,12 +384,46 @@ def investigation(request: Request, key: Label, options: Options | None = None):
     options = options or Options()
     state = request.app.state
     owner = scope(user, record)
-    previous = state.investigations.read(owner, options.conversation_id)
-    report, signals = investigate(record, user, state.engine, state.access.production, previous)
+    snapshot = state.investigations.read(owner, options.conversation_id)
+    previous = snapshot["signals"] if snapshot else None
+    turns = snapshot["turns"] if snapshot and providers.available(user) else []
+    question = options.question
+    if question is not None:
+        bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if bearer and bearer in question:
+            raise HTTPException(422, "Do not include credentials.")
+        if not providers.available(user):
+            raise HTTPException(422, "Questions require an enabled hosted provider.")
+        if not question.strip() or not question.isprintable() or providers.sensitive(question):
+            raise HTTPException(
+                422, "Use a short question without credentials, links or personal data."
+            )
+    report, signals = investigate(
+        record,
+        user,
+        state.engine,
+        state.access.production,
+        previous,
+        question,
+        turns,
+        options.preferred_provider,
+    )
     if options.remember or options.conversation_id:
+        if question or (report["attempts"] and report["model_note"]):
+            turns = [*turns, {"question": question, "answer": report["model_note"]}][-4:]
         report["conversation_id"] = state.investigations.save(
-            owner, options.conversation_id, previous, signals
+            owner, options.conversation_id, snapshot, {"signals": signals, "turns": turns}
         )
+    if report["attempts"]:
+        with state.engine.begin() as conn:
+            db.log(
+                conn,
+                user,
+                record["request"]["service"],
+                "investigate",
+                key,
+                attempts=report["attempts"],
+            )
     return report
 
 

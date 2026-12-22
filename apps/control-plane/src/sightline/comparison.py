@@ -1,5 +1,6 @@
 """Freeze replay evidence independently of subsequent policy changes."""
 
+from collections import Counter
 from decimal import Decimal
 
 import sqlalchemy as sa
@@ -51,7 +52,16 @@ def summarize(row, values):
     times = sorted(r["latency_ms"] for r in values)
     failures = sum(r["outcome"] != "ok" for r in values)
     quality = sum(Decimal(str(r["quality"])) for r in values)
+    usage = {}
+    for field, key in [("tokens", "total_tokens"), ("cost_usd", "cost_usd")]:
+        if all(field in r for r in values):
+            total = sum(Decimal(str(r[field])) for r in values)
+            usage[key] = int(total) if field == "tokens" else float(total)
     return {
+        **usage,
+        "max_ms": times[-1],
+        "p99_ms": times[(99 * n - 1) // 100],
+        "timeouts": sum(r["outcome"] == "timeout" for r in values),
         "run_id": row.id,
         "digest": row.digest,
         "created": row.created,
@@ -103,12 +113,44 @@ def compare(conn, user, pair, now, limits):
     details = {
         "baseline": baseline,
         "candidate": candidate,
-        "workload": {k: v for k, v in manifests[0].items() if k != "cases"},
+        "workload": {k: v for k, v in manifests[0].items() if k not in ("cases", "critical_cases")},
         "cases_sha256": db.digest(manifests[0]["cases"]),
     }
     if candidate["samples"] < limits["min_samples"] or baseline["p95_ms"] <= 0:
         return {**details, "decision": "inconclusive", "reasons": ["insufficient_evidence"]}
 
+    required = set(limits["required_cases"])
+    if required - set(manifests[0]["cases"]):
+        return {**details, "decision": "inconclusive", "reasons": ["missing_required_case"]}
+    critical = required.union(manifests[0].get("critical_cases", []))
+    issues = []
+    categories = Counter()
+    failed = regressions = 0
+    for a, b in zip(*batches, strict=True):
+        regression = b["quality"] < a["quality"]
+        regressions += regression
+        hard = b["case_id"] in critical and (b["quality"] < 1 or b["outcome"] != "ok")
+        failed += hard
+        if b["quality"] < 1:
+            category = b.get("failure") or (b["outcome"] if b["outcome"] != "ok" else "mismatch")
+            categories[category] += 1
+            issues.append(
+                {
+                    "case_id": b["case_id"],
+                    "critical": hard,
+                    "category": category,
+                    "baseline": a["quality"],
+                    "candidate": b["quality"],
+                }
+            )
+    issues.sort(key=lambda r: (not r["critical"], r["candidate"] - r["baseline"]))
+    details["edge_cases"] = {
+        "critical": len(critical),
+        "failed": failed,
+        "regressions": regressions,
+        "categories": dict(categories),
+        "examples": issues[:20],
+    }
     report, reason = quality(*batches, limits)
     details["quality_analysis"] = report
     if reason:
@@ -125,6 +167,19 @@ def compare(conn, user, pair, now, limits):
         or overall["relative_loss"] <= limits["max_relative_quality_loss"],
         "cohort_quality": not any(group["regressed"] for group in report["cohorts"]),
     }
+    if critical:
+        checks["critical_cases"] = failed == 0
+    for name, key, metric in [
+        ("tokens", "max_total_tokens", "total_tokens"),
+        ("cost", "max_cost_usd", "cost_usd"),
+        ("max_latency", "max_latency_ms", "max_ms"),
+    ]:
+        if limits[key] is not None:
+            if metric not in candidate:
+                return {**details, "decision": "inconclusive", "reasons": ["missing_" + name]}
+            checks[name] = candidate[metric] <= limits[key]
+    if limits["max_regressions"] is not None:
+        checks["regression_count"] = regressions <= limits["max_regressions"]
     reasons = [name for name, passed in checks.items() if not passed]
     return {
         **details,
