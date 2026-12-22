@@ -122,15 +122,33 @@ class Manifest(Strict):
     evaluator: Label
     cases: list[Label] = Field(min_length=1, max_length=10000)
 
-    @field_validator("cases")
+    critical_cases: list[Label] | None = Field(default=None, min_length=1, max_length=10000)
+
+    @model_validator(mode="after")
+    def coverage(self):
+        if self.critical_cases and not set(self.critical_cases) <= set(self.cases):
+            raise ValueError("Critical case outside workload")
+        return self
+
+    @field_validator("cases", "critical_cases")
     @classmethod
     def canonical(cls, value):
+        if value is None:
+            return None
         if len(set(value)) != len(value):
             raise ValueError("duplicate cases")
         return sorted(value)
 
 
 class Observation(Strict):
+    tokens: Count | None = None
+    cost_usd: float | None = Field(default=None, ge=0, le=1_000_000)
+    failure: (
+        Literal[
+            "mismatch", "format", "missing", "forbidden", "numeric", "custom", "timeout", "error"
+        ]
+        | None
+    ) = None
     cohort: Label | None = None
     case_id: Label
     latency_ms: float = Field(ge=0, le=3600000)
@@ -139,6 +157,8 @@ class Observation(Strict):
 
     @model_validator(mode="after")
     def failed_quality(self):
+        if self.failure and self.quality == 1:
+            raise ValueError("A failed assertion cannot receive full credit")
         if self.outcome != "ok" and self.quality != 0:
             raise ValueError("Failures require quality zero")
         return self
@@ -155,6 +175,11 @@ class Pair(Strict):
 
 
 class Limits(Strict):
+    required_cases: list[Label] = Field(default_factory=list, max_length=10000)
+    max_latency_ms: int | None = Field(default=None, ge=1, le=3600000)
+    max_total_tokens: int | None = Field(default=None, ge=0, le=10**13)
+    max_cost_usd: float | None = Field(default=None, ge=0, le=10**10)
+    max_regressions: int | None = Field(default=None, ge=0, le=10000)
     max_quality_drop: float = Field(default=0.02, ge=0, le=1)
     max_relative_quality_loss: float = Field(default=0.05, ge=0, le=1)
     max_cohort_drop: float = Field(default=0.05, ge=0, le=1)

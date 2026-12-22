@@ -12,8 +12,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import __version__, agent, comparison, dashboard, db, drift, live, runs
 from .investigation import investigate
-from .investigation_memory import Investigations
+from .investigation_memory import StoredInvestigations
 from .policy import DEFAULT_POLICY, evaluate_release
+from .providers import order
 from .schemas import InvestigationRequest, ReleaseEvaluationRequest, ReliabilityEvent
 from .security import Access
 from .slo import SLOEvaluationRequest, evaluate_slo
@@ -27,7 +28,8 @@ MAX_BODY = 2 * 1024 * 1024
 async def lifespan(app):
     engine = db.database()
     app.state.engine = engine
-    app.state.investigations = Investigations()
+    order()
+    app.state.investigations = StoredInvestigations(engine)
     app.state.metrics_configured = bool(os.getenv("AETHERIS_PROMETHEUS_URL"))
     try:
         app.state.access = Access(engine)
@@ -49,6 +51,17 @@ class Guard(BaseHTTPMiddleware):
                     request.app.state.access.authenticate, request
                 )
                 if request.method in {"POST", "PUT", "PATCH"}:
+                    if not request.app.state.access.users:
+                        origin = request.headers.get("origin")
+                        if origin and origin != str(request.base_url).rstrip("/"):
+                            raise HTTPException(403, "Cross-origin writes denied")
+                        if os.getenv("AETHERIS_AI_TENANT") and request.url.hostname not in {
+                            "127.0.0.1",
+                            "localhost",
+                            "::1",
+                            "testserver",
+                        }:
+                            raise HTTPException(403, "Local hosted AI requires loopback")
                     length = request.headers.get("content-length", "")
                     if not length.isdecimal() or len(length) > 10 or int(length) > MAX_BODY:
                         raise HTTPException(413, "Bounded Content-Length required")

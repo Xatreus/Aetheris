@@ -158,6 +158,17 @@ function review() {
         ]),
       )
     : "";
+  const edge = r.edge_cases;
+  const cases = edge ? card("Case diagnostics",
+      row("Critical failures", edge.failed + " / " + edge.critical) +
+      row("Regressions", edge.regressions) +
+      row("P99 / slowest", ms(next.p99_ms) + " / " + ms(next.max_ms)) +
+      row("Timeouts", next.timeouts) +
+      (next.total_tokens != null ? row("Candidate tokens", next.total_tokens.toLocaleString()) : "") +
+      (next.cost_usd != null ? row("Candidate cost (USD)", esc(next.cost_usd)) : "") +
+      (edge.examples.length ? "<details><summary>Inspect failures (up to 20)</summary>" +
+        table(["Case", "Critical", "Reason", "Baseline", "Candidate"],
+          edge.examples.map(e => [esc(e.case_id), e.critical ? "Yes" : "No", esc(e.category), pct(e.baseline), pct(e.candidate)])) + "</details>" : "")) : "";
   const tail = card(
     "Paired evidence",
     detail +
@@ -168,7 +179,7 @@ function review() {
     hero +
     metrics +
     `<div class="split">${card(binary ? "Accuracy by cohort" : "Quality comparison", `<p>${esc(old.version)} compared with ${esc(next.version)}</p>` + graph)}${card("Release checks", checks || "<p>Insufficient evidence</p>")}</div>` +
-    tail
+    cases + tail
   );
 }
 function models() {
@@ -258,10 +269,16 @@ function drift() {
   )}`;
 }
 function incident() {
+  const providers = workspace.providers || [];
+  const ask = providers.length ? `<div class="card ask">
+    <label for="question">Ask Aetheris about this release</label>
+    <input id="question" type="text" maxlength="500" autocomplete="off" placeholder="Which cases should I retest first?">
+    <small>Aggregate signals, your question and up to four recent exchanges may go to ${esc(providers.join(" → "))}. Leave out personal data and secrets.</small>
+  </div>` : "";
   const start = `<div class="hero"><div><h2>Read-only investigation</h2><p>Inspect release evidence, recent decisions, cohort changes and request health.</p>
     <small>Continue to compare fresh signals with the previous run for this decision. Context expires after 30 minutes.</small></div>
     <div class="tags"><button class="primary" id="run">${conversation ? "Continue investigation" : "Run investigation"}</button>
-    ${conversation ? '<button id="forget">Clear context</button>' : ""}</div></div>`;
+    ${conversation ? '<button id="forget">Clear context</button>' : ""}</div></div>` + ask;
   if (!report)
     return (
       start +
@@ -273,6 +290,11 @@ function incident() {
       )
     );
   const note = report.model_note;
+  const route = report.attempts?.length ? card("Provider activity",
+      row("Final response", esc(report.answer_provider)) +
+      table(["Step", "Provider", "Status", "Input / output tokens"],
+        report.attempts.map(a => [esc(a.step), esc(a.provider), esc(words(a.status)),
+          (a.usage?.prompt_tokens ?? "—") + " / " + (a.usage?.completion_tokens ?? "—")]))) : "";
   const changes = report.changed_signals;
   const comparison = changes
     ? card(
@@ -296,10 +318,10 @@ function incident() {
     start +
     comparison +
     findings +
-    interpretation +
+    interpretation + route +
     card(
       "Recommended checks",
-      `<p>${report.planner === "ollama" ? "Local Ollama planner" : "Rule-based planner"}${report.fallback ? " · some model output was unavailable" : ""} · human review required</p><ol>${report.recommendations.map((t) => "<li>" + esc(t) + "</li>").join("")}</ol><button id="download">Download report</button>`,
+      `<p>${report.planner === "rules" ? "Rule-based planner" : esc(report.planner) + " planner"}${report.fallback ? " · some model output was unavailable" : ""} · human review required</p><ol>${report.recommendations.map((t) => "<li>" + esc(t) + "</li>").join("")}</ol><button id="download">Download report</button>`,
     ) +
     card(
       "Investigation trail",
@@ -405,6 +427,7 @@ function render() {
         const prior = conversation;
         const { conversation_id, ...r } = await api("decisions/" + record.id + "/investigate", {
           remember: true,
+          question: $("question")?.value.trim() || undefined,
           conversation_id: prior,
         });
         if (current === revision && prior === conversation && r.decision_id === record?.id) {

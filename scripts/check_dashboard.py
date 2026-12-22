@@ -22,6 +22,7 @@ def verify(root, output, channel):
     os.environ["DATABASE_URL"] = "sqlite:///" + (root / "decisions.db").as_posix()
     os.environ.pop("AETHERIS_PROMETHEUS_URL", None)
     os.environ.pop("AETHERIS_OLLAMA_MODEL", None)
+    os.environ.pop("AETHERIS_AI_TENANT", None)
     app.state.classifiers = load_classifiers(root)
     output.mkdir(exist_ok=True, parents=True)
     with socket.socket() as sock:

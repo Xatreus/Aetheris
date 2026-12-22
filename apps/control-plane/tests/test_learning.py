@@ -239,16 +239,16 @@ def test_investigation_context_across_rules_ollama_and_failure(api, monkeypatch)
     assert api.post(endpoint, json=follow).status_code == 404
 
 
-def test_investigation_scope_expiration_and_stale_completion():
+def test_investigation_scope_expiration_and_stale_completion(api):
     from fastapi import HTTPException
 
-    from sightline.investigation_memory import Investigations, scope
+    from sightline.investigation_memory import StoredInvestigations, scope
     from sightline.security import Principal
 
     user = Principal("a", "analyst", None, frozenset({"read"}))
     record = {"request": {"service": "svc"}, "id": "case", "sha256": "digest"}
     owner = scope(user, record)
-    memory = Investigations(capacity=1)
+    memory = StoredInvestigations(app.state.engine, capacity=1)
     key = memory.save(owner, None, None, {"samples": 2})
     for index in range(len(owner)):
         other = (*owner[:index], "other", *owner[index + 1 :])
@@ -263,6 +263,6 @@ def test_investigation_scope_expiration_and_stale_completion():
     memory.save(owner, None, None, {})
     with pytest.raises(HTTPException):
         memory.read(owner, key)
-    expired = Investigations(ttl=0)
+    expired = StoredInvestigations(app.state.engine, ttl=0)
     with pytest.raises(HTTPException):
         expired.read(owner, expired.save(owner, None, None, {}))

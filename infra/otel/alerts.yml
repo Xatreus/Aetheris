@@ -24,3 +24,7 @@ groups:
         for: 5m
         annotations:
           summary: "Review active deployments and operation labels."
+      - alert: AetherisProviderFailures
+        expr: sum by (provider) (increase(aetheris_provider_calls_total{outcome!="ok"}[15m])) >= 3
+        annotations:
+          summary: "Review provider access, quota and schema failures in the investigation trail."

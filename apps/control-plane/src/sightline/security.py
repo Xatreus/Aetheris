@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from .db import admit
 
-ROLES = frozenset({"ingest", "release", "policy", "read"})
+ROLES = frozenset({"ingest", "release", "policy", "read", "agent"})
 LABEL = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
 
 
