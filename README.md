@@ -2,15 +2,17 @@
 
 [![CI](https://github.com/Xatreus/Aetheris/actions/workflows/ci.yml/badge.svg)](https://github.com/Xatreus/Aetheris/actions/workflows/ci.yml)
 
-**Test a prompt with your own examples, compare two answers and investigate failures.**
+**Connect an AI app, describe how it should behave and get a report on what breaks.**
 
-Open the prompt tester on a fresh install with Python 3.11+ and uv from the repository root.
+Start Aetheris on a fresh install with Python 3.11+ and uv from the repository root.
 
 ```sh
 uv run --project apps/control-plane --locked python scripts/local.py serve
 ```
 
-On Windows with the project environment already installed, run `.\apps\control-plane\.venv\Scripts\python.exe scripts/local.py serve`. Open [Aetheris](http://127.0.0.1:8000/dashboard) and choose **Paste answers** for local checks, or **Add API keys** for live tests. Try **Compare models** to run a second model or change instructions on the same model. Ask Aetheris can suggest a hard case, explain a failure or draft revised instructions. See [the workspace guide](docs/WORKSPACE.md) for data handling and imports.
+On Windows with the project environment already installed, run `.\apps\control-plane\.venv\Scripts\python.exe scripts/local.py serve`. Open [Apps](http://127.0.0.1:8000/dashboard). Connect an authorized test API with side effects disabled, describe its rules, and choose how often to repeat the evaluation. Aetheris generates up to 200 synthetic cases, checks replies, highlights regressions and suggests fixes. See [app evaluations](docs/APP_EVALUATIONS.md) for API formats, request limits, scheduling and privacy.
+
+For an individual prompt, open [Prompt tester](http://127.0.0.1:8000/dashboard#tester) and choose **Paste answers** for local checks, or **Add API keys** for live tests. Try **Compare models** to run a second model or change instructions on the same model. Ask Aetheris can suggest a hard case, explain a failure or draft revised instructions. See [the workspace guide](docs/WORKSPACE.md) for data handling and imports.
 
 ## Release evidence
 

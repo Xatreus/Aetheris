@@ -94,8 +94,13 @@ def scope(request, role="read"):
 
 
 def safe(request, content, targets=()):
-    text = json.dumps(content, ensure_ascii=False)
     bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
+    if contains_secret(content, targets, bearer):
+        raise HTTPException(422, "Remove credentials from your text and try again.")
+
+
+def contains_secret(content, targets=(), bearer=""):
+    text = json.dumps(content, ensure_ascii=False)
     secrets = [
         bearer,
         os.getenv("AETHERIS_VAULT_KEY"),
@@ -103,11 +108,12 @@ def safe(request, content, targets=()):
         *(os.getenv(k.upper() + "_API_KEY") for k in providers.MODELS),
         *(s.key for s in targets),
     ]
-    if any(s and s in text for s in secrets) or re.search(
-        r"(?i)bearer\s+[a-z0-9._-]{8,}|(?:password|api[_ -]?key|access[_ -]?token)\s*[:=]\s*\S+|(?:sk-|gsk_|nvapi-|AIza)[a-zA-Z0-9_-]{18,}",
-        text,
-    ):
-        raise HTTPException(422, "Remove credentials from your text and try again.")
+    return any(s and s in text for s in secrets) or bool(
+        re.search(
+            r"(?i)bearer\s+[a-z0-9._-]{8,}|(?:password|api[_ -]?key|access[_ -]?token)\s*[:=]\s*\S+|(?:sk-|gsk_|nvapi-|AIza)[a-zA-Z0-9_-]{18,}",
+            text,
+        )
+    )
 
 
 @router.get("/settings")

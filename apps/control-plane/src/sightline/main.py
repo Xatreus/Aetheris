@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import __version__, agent, comparison, dashboard, db, drift, live, runs, studio
+from . import __version__, agent, comparison, dashboard, db, drift, evaluations, live, runs, studio
 from .investigation import investigate
 from .investigation_memory import StoredInvestigations
 from .policy import DEFAULT_POLICY, evaluate_release
@@ -35,7 +35,8 @@ async def lifespan(app):
         app.state.access = Access(engine)
         if not app.state.access.production:
             await run_in_threadpool(db.migrate, engine)
-        yield
+        async with evaluations.background(engine, app.state.access):
+            yield
     finally:
         engine.dispose()
 
@@ -107,6 +108,7 @@ def build():
         agent.router,
         dashboard.router,
         studio.router,
+        evaluations.router,
     ):
         app.include_router(router)
     return app

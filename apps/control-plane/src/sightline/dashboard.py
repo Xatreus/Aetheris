@@ -15,6 +15,8 @@ from .schemas import Label, Strict
 router = APIRouter()
 STATIC = Path(__file__).with_name("static")
 PUBLIC = {
+    "/apps.css",
+    "/apps.js",
     "/studio.css",
     "/studio.js",
     "/releases",
@@ -25,6 +27,8 @@ PUBLIC = {
 }
 
 
+@router.get("/apps.css", include_in_schema=False)
+@router.get("/apps.js", include_in_schema=False)
 @router.get("/studio.css", include_in_schema=False)
 @router.get("/studio.js", include_in_schema=False)
 @router.get("/releases", include_in_schema=False)

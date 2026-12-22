@@ -3,8 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Aetheris · Prompt tester</title>
+    <title>Aetheris · App evaluations</title>
     <link rel="stylesheet" href="/studio.css" />
+    <link rel="stylesheet" href="/apps.css" />
+    <script defer src="/apps.js"></script>
     <script defer src="/studio.js"></script>
   </head>
   <body>
@@ -20,7 +22,8 @@
           >Aetheris</a
         >
         <nav>
-          <a class="active" href="#tester"
+          <a id="appsNav" class="active" href="#apps"><i data-icon="spark"></i>Apps</a>
+          <a id="testerNav" href="#tester"
             ><i data-icon="test"></i>Prompt tester</a
           >
           <button id="library"><i data-icon="folder"></i>Saved tests</button>
@@ -36,7 +39,11 @@
         </div>
       </div>
     </header>
-    <main id="tester">
+    <main id="apps">
+      <div id="appStatus" role="status">Opening workspace…</div>
+      <div id="appView"></div>
+    </main>
+    <main id="tester" hidden>
       <div class="heading row">
         <div>
           <h1>Test your prompts</h1>

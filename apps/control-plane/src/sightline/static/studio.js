@@ -177,6 +177,7 @@ async function settings() {
     : "You have read access. Paste answers to test locally. Request agent access to use models and saved tests.";
   if ($("setup")) $("setup").onclick = providers;
   privacy();
+  AppView.updateProviders();
 }
 function providers() {
   if (running || asking)
@@ -885,6 +886,7 @@ async function library() {
         replaceTest(async () => {
           try {
             const data = await api("saved/" + b.dataset.open);
+            location.hash = "tester";
             reset(data);
             modal.close();
             $("results").scrollIntoView();
@@ -1080,9 +1082,11 @@ $("chat").onsubmit = async (e) => {
 async function initialize() {
   await settings();
   reset();
+  AppView.start();
 }
 initialize().catch((e) => {
   if (e.status === 401) return login();
   $("notice").hidden = false;
   $("notice").textContent = e.message + " Reload to retry.";
+  $("appStatus").textContent = $("notice").textContent;
 });

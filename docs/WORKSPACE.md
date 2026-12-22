@@ -1,6 +1,6 @@
 # Test your own AI
 
-Start the server as described in the [README](../README.md). Open [the tester](http://127.0.0.1:8000/dashboard). You can begin without a dataset, an API key or a release.
+Start the server as described in the [README](../README.md). Open [the tester](http://127.0.0.1:8000/dashboard#tester). You can begin without a dataset, an API key or a release.
 
 1. Paste the user input and a response in **Paste answers**. Add a second answer for comparison. **Check answers** runs in your browser. For a live test, choose **Live models**, select a connected model and enter any instructions and inputs. **Compare models** also lets you change only the instructions. Each input goes to each selected model once. The expected answer stays out of the generation request.
 2. Choose a case-sensitive check or review answers yourself. Exact comparison includes whitespace. JSON comparison ignores object key order and respects array order. It uses JavaScript JSON parsing, including its number precision and handling of duplicate keys. For exact identifiers use strings. Failed requests are counted separately. Retry a failed answer without rerunning the others.
