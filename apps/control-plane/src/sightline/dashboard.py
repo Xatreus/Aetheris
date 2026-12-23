@@ -8,22 +8,37 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from . import db, providers
+from . import db, vault
 from . import schema_v1 as t
 from .schemas import Label, Strict
 
 router = APIRouter()
 STATIC = Path(__file__).with_name("static")
-PUBLIC = {"/", "/dashboard", "/dashboard.css", "/dashboard.js"}
+PUBLIC = {
+    "/apps.css",
+    "/apps.js",
+    "/studio.css",
+    "/studio.js",
+    "/releases",
+    "/",
+    "/dashboard",
+    "/dashboard.css",
+    "/dashboard.js",
+}
 
 
+@router.get("/apps.css", include_in_schema=False)
+@router.get("/apps.js", include_in_schema=False)
+@router.get("/studio.css", include_in_schema=False)
+@router.get("/studio.js", include_in_schema=False)
+@router.get("/releases", include_in_schema=False)
 @router.get("/", include_in_schema=False)
 @router.get("/dashboard", include_in_schema=False)
 @router.get("/dashboard.css", include_in_schema=False)
 @router.get("/dashboard.js", include_in_schema=False)
 def shell(request: Request):
     name = request.url.path[1:]
-    path = name if name in ("dashboard.css", "dashboard.js") else "index.html"
+    path = {"": "studio.html", "dashboard": "studio.html", "releases": "index.html"}.get(name, name)
     return FileResponse(
         STATIC / path,
         headers={
@@ -68,7 +83,7 @@ def workspace(request: Request, service: Label | None = None):
             )
     return {
         "services": services,
-        "providers": [spec.name for spec in providers.available(user)],
+        "providers": [spec.name for spec in vault.targets(request.app.state.engine, user)],
         "service": selected,
         "decisions": history,
         "can_predict": bool(getattr(request.app.state, "classifiers", None))

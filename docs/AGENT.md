@@ -9,15 +9,15 @@ uv sync --project apps/control-plane --locked --extra dev --extra ml
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Enter credentials in the ignored `.env` file using an editor. Avoid shell history. Environment variables already present in the process take precedence. The default order and model IDs come from [NexPilot b3c1be6](https://github.com/Xatreus/NexPilot/blob/b3c1be6/app/providers.py). Availability, free allowances, data retention and model access depend on each account. Check them before sending traffic. Each model ID has a corresponding `*_MODEL` override.
+Enter credentials in the ignored `.env` file using an editor. Avoid shell history. Environment variables already present in the process take precedence. The order follows [NexPilot b3c1be6](https://github.com/Xatreus/NexPilot/blob/b3c1be6/app/providers.py). Availability, free allowances, data retention and model access depend on each account. Check them before sending traffic. Each model ID has a corresponding `*_MODEL` override.
 
 | Priority | Provider | Secret | Default model |
 |---|---|---|---|
 | 1 | Groq | GROQ_API_KEY | openai/gpt-oss-120b |
-| 2 | Gemini | GEMINI_API_KEY | gemini-4-hydrogen |
-| 3 | Z.ai | ZAI_API_KEY | glm-4.7-flash |
-| 4 | NVIDIA | NVIDIA_API_KEY | meta/llama-3.3-70b-instruct |
-| 5 | Cloudflare | CLOUDFLARE_API_KEY plus CLOUDFLARE_ACCOUNT_ID (32 hex digits) | @cf/google/gemma-4-26b-a4b-it |
+| 2 | Gemini | GEMINI_API_KEY | gemini-flash-lite-latest |
+| 3 | Z.ai | ZAI_API_KEY | glm-4.5-flash |
+| 4 | NVIDIA | NVIDIA_API_KEY | poolside/laguna-xs-2.1 |
+| 5 | Cloudflare | CLOUDFLARE_API_KEY plus CLOUDFLARE_ACCOUNT_ID (32 hex digits) | @cf/openai/gpt-oss-120b |
 
 The following PowerShell commands use the project environment. On Linux replace `.venv/Scripts/python.exe` with `.venv/bin/python`.
 
@@ -30,15 +30,15 @@ $py = "./apps/control-plane/.venv/Scripts/python.exe"
 
 1. **Check** sends a fixed JSON task to each configured provider. It exits 2 for any missing or failed entry. No real evidence is used.
 2. **Live check** uses a temporary SQLite database. A synthetic 99% result fails one critical case. Each provider takes one turn on the same conversation in isolation. It checks the decision identity, cited answer, provider, conversation ID, signal continuity and deletion. Expect up to 15 requests with all five enabled. This checks interoperability. The automated mock tests separately inject mid-request failures and compare full retry messages. Neither test proves a model's reasoning is correct.
-3. **Lab** trains local classifiers. Open [Investigation](http://127.0.0.1:8000/dashboard#incident) and ask which check failed. Review the provider activity table, then continue or clear context. Use `scripts/local.py serve` instead for an empty local API with your own uploads.
+3. **Lab** trains local classifiers. Open [Investigation](http://127.0.0.1:8000/releases#incident) and ask which check failed. Review the provider activity table, then continue or clear context. Use `scripts/local.py serve` instead for the [prompt tester](WORKSPACE.md) and your own releases.
 
 All three commands can use provider quota once keys are supplied. The lab sends investigation data only when an investigation is requested. Keep live checks outside CI.
 
 ## Routing and privacy
 
-Set `AI_FALLBACK_ORDER` to an ordered comma-separated subset or `off`. Unknown IDs fail startup. Missing credentials are skipped. The operator must set `AETHERIS_AI_TENANT` to the authorized tenant. Its local value is `local`. Shared installations require a separate `["read","agent"]` identity for hosted investigations. Keep the environment isolated by tenant. The dashboard exposes enabled provider names, never their keys. The CLI probe and pinned replay are direct runner operations that use the operator’s own environment.
+Set `AI_FALLBACK_ORDER` to an ordered comma-separated subset or `off`. Unknown IDs fail startup. Missing credentials are skipped. To share server keys the operator must set `AETHERIS_AI_TENANT` to the authorized tenant. Its local value is `local`. Shared installations require a separate `["read","agent"]` identity for hosted investigations. Keep the environment isolated by tenant. The dashboard exposes enabled provider names, never their keys. The CLI probe and pinned replay are direct runner operations that use the operator’s own environment.
 
-For every hosted turn the agent chooses up to two evidence sources, finishes the remaining read-only checks and asks for a hypothesis citing observed tools. A failed provider leaves the route for that investigation. Retries reuse the same question, prior history, evidence and permitted tools. Successful providers stay active through synthesis. The next investigation starts from configured priority. Pick a preferred provider in the dashboard or send `preferred_provider` to try one enabled destination first. The remaining authorized backups keep their relative order. Each process limits concurrent calls to six, with a 75-second routing budget and 20-second attempt cap. Access denials, rate limits and upstream failures apply process-local cooldowns. Configure ingress quotas and provider-side spending caps across replicas.
+For every hosted release investigation the agent chooses up to two evidence sources, finishes the remaining read-only checks and asks for a hypothesis citing observed tools. A failed provider leaves the route for that investigation. Retries reuse the same question, prior history, evidence and permitted tools. Successful providers stay active through synthesis. The next investigation starts from configured priority. Pick a preferred provider in the dashboard or send `preferred_provider` to try one enabled destination first. The remaining authorized backups keep their relative order. Each process limits concurrent calls to six, with a 75-second routing budget and 20-second attempt cap. Access denials, rate limits and upstream failures apply process-local cooldowns. Configure ingress quotas and provider-side spending caps across replicas.
 
 A model cannot submit SQL, change policies or deploy. Provider responses are unverified. When all hosted calls fail the rules report still works. When no hosted route is enabled the local Ollama path remains available. Hosted questions require an enabled route. HTTPS destinations are fixed. Provider response bodies and secrets are excluded from the audit trail. Attempts record provider, step, status and reported usage. Monitor `aetheris_provider_calls_total` and `aetheris_provider_tokens_total`.
 

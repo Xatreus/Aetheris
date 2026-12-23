@@ -1,0 +1,333 @@
+#apps {
+  padding-bottom: 55px;
+}
+#appStatus:not(:empty) {
+  margin: 22px 0;
+  color: var(--muted);
+}
+#apps .heading {
+  margin: 32px 0 24px;
+}
+#apps .heading p {
+  max-width: 840px;
+}
+#apps .pad {
+  padding: clamp(18px, 2.4vw, 32px);
+}
+.setupgrid,
+.reportGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(310px, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+#apps label:not(.consent) {
+  margin-top: 17px;
+}
+#apps small {
+  overflow-wrap: anywhere;
+}
+#apps input + small,
+#apps .heading small,
+#apps .management small {
+  margin-top: 7px;
+}
+#apps .twocol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+#apps #appDescription {
+  min-height: 112px;
+}
+#apps .consent {
+  margin: 22px 0 0;
+  align-items: flex-start;
+  color: var(--muted);
+}
+#apps .consent input {
+  flex: none;
+  margin-top: 3px;
+}
+#appForm > .row {
+  border-top: 1px solid var(--line);
+  margin-top: 21px;
+  padding-top: 20px;
+}
+#estimate {
+  flex: 1 1 230px;
+  max-width: 355px;
+}
+#appForm details {
+  margin-top: 14px;
+}
+#appForm summary,
+.working {
+  color: var(--accent);
+}
+#apps summary {
+  font-size: 0.93rem;
+  font-weight: 580;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#apps #mapping[open] {
+  padding: 15px;
+  background: var(--raised);
+  border-radius: 12px;
+}
+#apps #mapping > small {
+  margin-top: 12px;
+}
+#connectError:not(:empty) {
+  margin-top: 13px;
+}
+#apps .steps {
+  background: linear-gradient(
+    147deg,
+    color-mix(in srgb, var(--tint) 50%, var(--panel)),
+    var(--panel) 58%
+  );
+}
+.steps h2 svg {
+  color: var(--accent);
+  width: 21px;
+  height: 21px;
+}
+.steps ol {
+  list-style: none;
+  padding: 0;
+  margin: 25px 0 10px;
+  counter-reset: step;
+}
+.steps li {
+  counter-increment: step;
+  padding: 0 0 24px 44px;
+  position: relative;
+}
+.steps li:not(:last-child):before {
+  content: "";
+  position: absolute;
+  top: 29px;
+  left: 14px;
+  height: calc(100% - 30px);
+  border-left: 1px solid var(--line);
+}
+.steps li:after {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -3px;
+  background: var(--tint);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  color: var(--accent);
+  border-radius: 100%;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+.steps p,
+.management p,
+.appSummary p {
+  font-size: 0.96rem;
+  margin-top: 6px;
+}
+.privacy {
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+}
+#apps .launch {
+  background: var(--button);
+  padding: 11px 16px;
+  color: #fff;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.appList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 335px), 1fr));
+  gap: 18px;
+}
+#apps .appItem {
+  display: block;
+  white-space: normal;
+}
+.appItem:hover {
+  border-color: var(--accent);
+}
+.appItem h2 {
+  overflow-wrap: anywhere;
+  margin: 16px 0 8px;
+  display: block;
+}
+.appItem small {
+  margin-top: 10px;
+}
+#apps .backlink {
+  margin-top: 20px;
+  justify-content: flex-start;
+  color: var(--accent);
+  width: max-content;
+}
+#apps .backlink + .heading {
+  margin-top: 16px;
+}
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+  margin: 18px 0;
+}
+.numbers > div {
+  padding: 13px;
+  background: var(--field);
+  border-radius: 9px;
+}
+.numbers strong {
+  font-size: 1.4rem;
+  font-weight: 620;
+}
+#apps progress {
+  width: 100%;
+  accent-color: var(--button);
+  height: 11px;
+  margin-top: 16px;
+}
+.insight {
+  margin-bottom: 19px;
+}
+#apps h3 {
+  font-size: 0.96rem;
+  margin: 16px 0 5px;
+}
+.evidence {
+  margin-top: 22px;
+}
+#caseFilter {
+  width: auto;
+}
+.management details,
+.caseRow {
+  padding-top: 16px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.management button {
+  margin-top: 14px;
+}
+.management details p,
+.inset p {
+  white-space: pre-wrap;
+  max-height: 390px;
+  overflow: auto;
+}
+.management details {
+  max-height: 430px;
+  overflow: auto;
+}
+.management details p {
+  margin: 13px 0;
+}
+#evidence > p {
+  margin-top: 14px;
+}
+.caseRow .grade {
+  display: inline-block;
+  margin-right: 8px;
+  font-size: 0.82rem;
+  text-transform: capitalize;
+  font-weight: 650;
+}
+.inset {
+  padding: 15px;
+  background: var(--field);
+  border-radius: 10px;
+  margin-top: 13px;
+}
+#apps .inset p {
+  color: var(--text);
+  font-size: 0.93rem;
+}
+#apps .inset h3 {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+@media (max-width: 1100px) {
+  .bar {
+    gap: 14px;
+  }
+  nav {
+    gap: 6px;
+  }
+  nav a,
+  nav button {
+    font-size: 0.87rem;
+  }
+}
+@media (max-width: 940px) {
+  .bar {
+    flex-wrap: wrap;
+    padding-top: 12px;
+    gap: 10px;
+  }
+  nav {
+    width: 100%;
+    order: 3;
+    justify-content: space-between;
+    height: 47px;
+  }
+  .setupgrid,
+  .reportGrid {
+    grid-template-columns: 100%;
+    gap: 16px;
+  }
+}
+@media (max-width: 570px) {
+  nav i {
+    display: none;
+  }
+  nav {
+    gap: 3px;
+  }
+  nav a,
+  nav button {
+    font-size: clamp(0.72rem, 3.3vw, 0.86rem);
+    padding: 0;
+  }
+  #apps .twocol {
+    grid-template-columns: 100%;
+  }
+  #startEvaluation {
+    width: 100%;
+  }
+  #apps .heading {
+    margin: 21px 0 17px;
+  }
+  #estimate {
+    max-width: none;
+  }
+  .numbers > div {
+    padding: 9px;
+  }
+  .numbers small {
+    font-size: 0.76rem;
+  }
+}
+
+dialog:has(.archive) {
+  width: min(760px, 95vw);
+}
+.archive .appSummary {
+  border: none;
+  box-shadow: none;
+  padding: 20px 0;
+}
+.archive .appSummary p {
+  margin: 7px 0 16px;
+}
+.archive .caseRow {
+  overflow-wrap: anywhere;
+}

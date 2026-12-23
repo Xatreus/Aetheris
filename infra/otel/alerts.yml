@@ -28,3 +28,11 @@ groups:
         expr: sum by (provider) (increase(aetheris_provider_calls_total{outcome!="ok"}[15m])) >= 3
         annotations:
           summary: "Review provider access, quota and schema failures in the investigation trail."
+      - alert: AetherisAppRegression
+        expr: sum(increase(aetheris_app_runs_total{outcome="regression"}[15m])) > 0
+        annotations:
+          summary: "An app failed a previously passing case. Inspect the latest evaluation and previous answer."
+      - alert: AetherisAppMonitorFailed
+        expr: sum(increase(aetheris_app_runs_total{outcome="failed"}[15m])) > 0
+        annotations:
+          summary: "A scheduled or manual app evaluation stopped early. Review the endpoint and provider status."

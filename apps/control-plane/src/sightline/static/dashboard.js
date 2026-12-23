@@ -1,3 +1,13 @@
+function releaseTheme(light) {
+  document.documentElement.classList.toggle("dark", !light);
+  document.getElementById("theme").textContent = light ? "Dark mode" : "Light mode";
+}
+releaseTheme(localStorage.getItem("aetheris-theme") === "light");
+document.getElementById("theme").onclick = () => {
+  const light = document.documentElement.classList.contains("dark");
+  releaseTheme(light);
+  localStorage.setItem("aetheris-theme",light ? "light" : "dark");
+};
 const $ = (id) => document.getElementById(id);
 const view = $("view");
 const esc = (value) =>
@@ -272,13 +282,14 @@ function drift() {
 }
 function incident() {
   const providers = workspace.providers || [];
-  const ask = providers.length ? `<div class="card ask">
+  const ask = providers.length ? `<form class="card ask" id="askForm">
     <div class="line"><label for="question">Ask Aetheris about this release</label>
     <select id="preferred" aria-label="Preferred provider"><option value="">Automatic routing</option>
     ${providers.map(name => `<option value="${esc(name)}" ${preferred===name?"selected":""}>${esc(name)} first</option>`).join("")}</select></div>
     <input id="question" type="text" maxlength="500" autocomplete="off" placeholder="Which cases should I retest first?">
+    <button id="sendQuestion" type="submit" class="primary">Send question</button>
     <small>Aggregate signals, your question and up to four recent exchanges may go to ${esc(providers.join(", "))}. Leave out personal data and secrets.</small>
-  </div>` : "";
+  </form>` : "";
   const start = `<div class="hero"><div><h2>Read-only investigation</h2><p>Inspect release evidence, recent decisions, cohort changes and request health.</p>
     <small>Continue to compare fresh signals with the previous run for this decision. Context expires after 30 minutes.</small></div>
     <div class="tags"><button class="primary" id="run">${conversation ? "Continue investigation" : "Run investigation"}</button>
@@ -324,9 +335,9 @@ function incident() {
     : "";
   return (
     start +
-    comparison +
+    thread + comparison +
     findings +
-    thread + interpretation + route +
+    interpretation + route +
     card(
       "Recommended checks",
       `<p>${report.planner === "rules" ? "Rule-based planner" : esc(report.planner) + " planner"}${report.fallback ? " · some model output was unavailable" : ""} · human review required</p><ol>${report.recommendations.map((t) => "<li>" + esc(t) + "</li>").join("")}</ol><button id="download">Download report</button>`,
@@ -428,6 +439,11 @@ function render() {
       location.hash = "review";
       load(workspace.service, b.dataset.id);
     };
+  if ($("askForm")) $("askForm").onsubmit = (e) => {
+    e.preventDefault();
+    if (!$("question").value.trim()) return $("question").focus();
+    $("run").click();
+  };
   if ($("run"))
     $("run").onclick = () =>
       action("run", async () => {
@@ -485,6 +501,8 @@ function render() {
 async function action(id, fn) {
   const button = $(id);
   button.disabled = true;
+  const send = $("sendQuestion");
+  if (send) {send.disabled = true; send.textContent = "Investigating…";}
   $("message").textContent = "Working…";
   try {
     await fn();
@@ -493,6 +511,7 @@ async function action(id, fn) {
     $("message").textContent = e.message;
   } finally {
     button.disabled = false;
+    if (send) {send.disabled = false; send.textContent = "Send question";}
   }
 }
 function options(id, rows, selected) {
@@ -530,7 +549,7 @@ async function load(service, key) {
       $("pick").hidden = true;
       view.innerHTML = card(
         "No release decisions yet",
-        "<p>Run the local ML lab or submit a paired release to populate this workspace.</p>",
+        "<p>Submit a paired release through the API to review its evidence here. To try your own prompts, open the <a href='/dashboard'>prompt tester</a>.</p>",
       );
       return;
     }

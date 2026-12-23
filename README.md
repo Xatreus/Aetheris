@@ -2,7 +2,31 @@
 
 [![CI](https://github.com/Xatreus/Aetheris/actions/workflows/ci.yml/badge.svg)](https://github.com/Xatreus/Aetheris/actions/workflows/ci.yml)
 
-**A faster classifier scored 95.87% accuracy. Should it replace the current model?**
+**Connect an AI app, describe how it should behave and get a report on what breaks.**
+
+## What you can test
+
+Connect a staging API and describe a good answer. For example, tell Aetheris that shipping is free from 5,000 cents and express always adds 800. It generates requests, tests boundary cases, repeats a sample and saves the actual replies alongside the judgments. You can inspect a failure, fix the app and rerun the same questions.
+
+- **App evaluations** track failures, uncertain judgments, regressions, errors and p95 latency. Run once or schedule checks. Changing requirements preserves past reports and resets comparisons.
+- **Prompt tester** compares models and instructions. Paste existing answers to check them locally or configure live providers in Settings.
+- **Release reviews** compare builds on matched inputs and highlight regressions that overall accuracy can hide.
+
+Use an authorized JSON endpoint with side effects disabled. The generator and reviewers use configured AI providers. Keep private data out of test traffic. For multi-field APIs, use a test adapter. Check the cited evidence before making a release decision.
+
+## Quick start
+
+Start Aetheris on a fresh install with Python 3.11+ and uv from the repository root.
+
+```sh
+uv run --project apps/control-plane --locked python scripts/local.py serve
+```
+
+On Windows with the project environment already installed, run `.\apps\control-plane\.venv\Scripts\python.exe scripts/local.py serve`. Open [Apps](http://127.0.0.1:8000/dashboard). Connect an authorized test API with side effects disabled, describe its rules, and choose how often to repeat the evaluation. Aetheris generates up to 200 synthetic cases, checks replies, highlights regressions and suggests fixes. See [app evaluations](docs/APP_EVALUATIONS.md) for API formats, request limits, scheduling and privacy.
+
+For an individual prompt, open [Prompt tester](http://127.0.0.1:8000/dashboard#tester) and choose **Paste answers** for local checks, or **Add API keys** for live tests. Try **Compare models** to run a second model or change instructions on the same model. Ask Aetheris can suggest a hard case, explain a failure or draft revised instructions. See [the workspace guide](docs/WORKSPACE.md) for data handling and imports.
+
+## Release evidence
 
 Aetheris compares two builds on the same cases, checks which groups got worse and records the release decision. In the example below, the faster classifier cleared a 90% accuracy floor. It also missed 20 images the baseline got right and recovered just one. Aetheris blocked the release.
 
@@ -25,7 +49,7 @@ cd apps/control-plane
 uv run --locked --extra ml python -m sightline.lab --serve
 ```
 
-Open [the dashboard](http://127.0.0.1:8000/dashboard). The first run installs dependencies, trains on 1,168 handwritten digits and compares predictions on 629 held-out images. Everything runs locally on CPU. No API key is required. Use `--serve --reuse` to reopen saved results.
+Open [Releases](http://127.0.0.1:8000/releases). The first run installs dependencies, trains on 1,168 handwritten digits and compares predictions on 629 held-out images. Everything runs locally on CPU. No API key is required. Use `--serve --reuse` to reopen saved results.
 
 | Build | Test accuracy | Local p95 per prediction | Decision |
 |---|---:|---:|---|
