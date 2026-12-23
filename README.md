@@ -4,6 +4,18 @@
 
 **Connect an AI app, describe how it should behave and get a report on what breaks.**
 
+## What you can test
+
+Connect a staging API and describe a good answer. For example, tell Aetheris that shipping is free from 5,000 cents and express always adds 800. It generates requests, tests boundary cases, repeats a sample and saves the actual replies alongside the judgments. You can inspect a failure, fix the app and rerun the same questions.
+
+- **App evaluations** track failures, uncertain judgments, regressions, errors and p95 latency. Run once or schedule checks. Changing requirements preserves past reports and resets comparisons.
+- **Prompt tester** compares models and instructions. Paste existing answers to check them locally or configure live providers in Settings.
+- **Release reviews** compare builds on matched inputs and highlight regressions that overall accuracy can hide.
+
+Use an authorized JSON endpoint with side effects disabled. The generator and reviewers use configured AI providers. Keep private data out of test traffic. For multi-field APIs, use a test adapter. Check the cited evidence before making a release decision.
+
+## Quick start
+
 Start Aetheris on a fresh install with Python 3.11+ and uv from the repository root.
 
 ```sh

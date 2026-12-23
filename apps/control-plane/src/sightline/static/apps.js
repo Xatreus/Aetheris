@@ -91,6 +91,8 @@ const AppView = (() => {
       </details>
       <label for="appDescription">What should your app do?</label>
       <textarea id="appDescription" rows="5" required minlength="10" maxlength="4000" placeholder="Describe who uses it, what a good answer looks like, any rules it must follow and how it should handle exceptions."></textarea>
+      <label for="testInstructions">Test input instructions (optional)</label>
+      <textarea id="testInstructions" rows="2" maxlength="1000" placeholder="For example, write short questions in English. Only the case generator sees these instructions."></textarea>
       <div class="twocol">
        <div><label for="suiteSize">Cases per run</label><select id="suiteSize"><option value="6">6 · Quick check</option><option value="24" selected>24 · Standard</option><option value="60">60 · Extended</option><option value="120">120 · Thorough</option><option value="200">200 · Full suite</option></select></div>
        <div><label for="interval">Repeat automatically</label><select id="interval">${scheduleOptions(24)}</select></div>
@@ -150,6 +152,7 @@ const AppView = (() => {
       const data = {
         url: val("endpoint"),
         description: val("appDescription"),
+        test_instructions: val("testInstructions"),
         key: val("appKey"),
         auth: val("appAuth"),
         field: val("protocol") === "custom" ? val("appField") : val("protocol"),
@@ -189,6 +192,10 @@ const AppView = (() => {
   }
   function summary(r) {
     const s = r.stats;
+    const insight = (label, text) =>
+      text && !/^none[.!]?$/i.test(text.trim())
+        ? `<h3>${label}</h3><p>${esc(text)}</p>`
+        : "";
     const line = (name, value) =>
       `<div><small>${name}</small><strong>${value}</strong></div>`;
     const activeProgress =
@@ -204,7 +211,7 @@ const AppView = (() => {
       ${active(r) ? `<progress value="${activeProgress}" max="${3 * r.size + 1}" aria-label="Evaluation progress"></progress><p>${s.generated}/${r.size} generated · ${s.tested} tested · ${s.assessed} checked. You can close this tab.</p>` : ""}
       ${r.error ? `<p class="error">${esc(r.error)}</p>` : ""}
       <div class="numbers">${line("Passed", s.pass)}${line("Failed", s.fail)}${line("Uncertain", s.uncertain)}${line("Errors", s.error)}${line("Regressions", s.regressions.length)}${line("Resolved", s.resolved.length)}</div>
-      ${r.summary ? `<div class="insight"><h3>What happened</h3><p>${esc(r.summary.finding)}</p><h3>What to improve</h3><p>${esc(r.summary.recommendation)}</p><h3>Next test</h3><p>${esc(r.summary.next_test)}</p></div>` : ""}
+      ${r.summary ? `<div class="insight">${insight("What happened", r.summary.finding) || insight("What happened", s.pass + " of " + r.size + " cases passed.")}${insight("What to improve", r.summary.recommendation)}${insight("Next test", r.summary.next_test)}</div>` : ""}
       <small>AI assessments depend on your description. Verify the evidence before acting. Regressions compare a previously passing case with a current failure.</small>
     </section>`;
   }
@@ -234,7 +241,10 @@ const AppView = (() => {
       <summary><span class="grade ${a.status === "pass" ? "ok" : ["fail", "error"].includes(a.status) ? "error" : ""}">${reg.includes(c.id) ? "Regression" : esc(a.status || (a.answer ? "Assessing" : "Queued"))}</span>
       <span>#${c.id} · ${esc(c.input)}</span></summary>
       <div class="inset"><small>${esc(c.category)} ${a.ms != null ? " · " + a.ms + " ms" : ""} ${a.reviewer ? " · Reviewed by " + esc(names[a.reviewer]) : ""} ${r.baseline[c.id] ? " · Previous " + esc(r.baseline[c.id]) : ""}</small>
-      ${details("Expected behavior", c.expected)}${details("App answer", a.answer)}${r.prior_answers[c.id] ? details("Answer in run " + r.prior_answers[c.id].run, r.prior_answers[c.id].text) : ""}${details("Repeated answer", a.repeat?.answer || a.repeat?.error)}
+      ${details("AI-generated expectation", c.expected)}${details("App answer", a.answer)}${r.prior_answers[c.id] ? details("Answer in run " + r.prior_answers[c.id].run, r.prior_answers[c.id].text) : ""}${details("Repeated answer", a.repeat?.answer || a.repeat?.error)}
+      ${details("Supporting excerpt", a.quote || a.preliminary?.quote)}
+      ${a.preliminary && a.status !== "fail" ? details("Initial concern", a.preliminary.why) : ""}
+      ${a.verification ? details("Second opinion", (names[a.verification.reviewer] || a.verification.reviewer) + " · " + a.verification.status + " · " + a.verification.why) : ""}
       ${details("Reason", a.why)}${details("Suggested change", a.fix)}</div></details>`,
         )
         .join("") || "<p>No cases to display yet.</p>"
@@ -263,6 +273,8 @@ const AppView = (() => {
       ${active(r) ? "" : '<button id="schedule">Change schedule</button>'}
       <details id="requirements" open><summary>App requirements</summary>
        <p>${esc(r.description)}</p>
+       ${r.test_instructions ? `<h3>Test input instructions</h3><p>${esc(r.test_instructions)}</p>` : ""}
+       ${active(r) ? "" : '<button id="editCriteria">Edit requirements and rerun</button>'}
        ${r.plan ? `<h3>App purpose</h3><p>${esc(r.plan.purpose)}</p><h3>Acceptance criteria</h3><p>${esc(r.plan.requirements)}</p><h3>Uncertainties</h3><p>${esc(r.plan.uncertainties)}</p>` : ""}
       </details>
       <details id="trends"><summary>Run history · ${r.history.length}</summary>
@@ -299,7 +311,7 @@ const AppView = (() => {
           if (!b.isConnected) return;
           show(
             "Report · Run " + snapshot.number,
-            `<div class="archive">${summary(snapshot)}<button id="exportArchive">Export report</button>${evidence(snapshot, "all", "archived")}</div>`,
+            `<div class="archive">${summary(snapshot)}<h3>App requirements</h3><p>${esc(snapshot.description)}</p><button id="exportArchive">Export report</button>${evidence(snapshot, "all", "archived")}</div>`,
           );
           $("exportArchive").onclick = () => exportRun(snapshot);
         } catch (e) {
@@ -331,6 +343,24 @@ const AppView = (() => {
           `The run will make up to ${budget(r.size)} app requests plus AI calls. The latest ten completed reports are kept.`,
           () => update({ command: "run" }),
         );
+    if ($("editCriteria"))
+      $("editCriteria").onclick = () => {
+        show(
+          "Edit requirements and rerun",
+          `<form><p>Use the same test inputs with corrected requirements. Changing them resets regression comparisons and keeps past reports.</p>
+          <label for="revisedCriteria">App requirements</label>
+          <textarea id="revisedCriteria" rows="8" required minlength="10" maxlength="4000"></textarea>
+          <p>Up to ${budget(r.size)} app requests plus AI calls.</p>
+          <div class="row"><button type="submit" class="primary">Save and rerun</button></div></form>`,
+        );
+        $("revisedCriteria").value = r.description;
+        $("body").querySelector("form").onsubmit = (e) => {
+          e.preventDefault();
+          submit(e.currentTarget, () =>
+            update({ command: "run", description: $("revisedCriteria").value.trim() }),
+          );
+        };
+      };
     if ($("schedule"))
       $("schedule").onclick = () => {
         show(

@@ -49,7 +49,12 @@ async def synthetic(spec, messages, schema, timeout):
             value = {key: {"input": f"Sunday hours {key}?", "expected": "Closed"} for key in props}
         else:
             value = {
-                key: {"status": "pass", "why": "Closed on Sunday.", "fix": "No change"}
+                key: {
+                    "status": "pass",
+                    "quote": "closed",
+                    "why": "Closed on Sunday.",
+                    "fix": "No change",
+                }
                 for key in props
             }
         return json.dumps(value), {}

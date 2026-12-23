@@ -30,6 +30,7 @@ LEASE = 100
 class Application(Strict):
     url: str = Field(min_length=10, max_length=500)
     description: str = Field(min_length=10, max_length=4000)
+    test_instructions: str = Field(default="", max_length=1000)
     field: str = Field(default="message", pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,49}$")
     path: str = Field(default="", pattern=r"^[a-zA-Z0-9_.-]{0,128}$")
     model: str = Field(default="", pattern=r"^[@a-zA-Z0-9_./:-]{0,160}$")
@@ -42,6 +43,7 @@ class Application(Strict):
 
 class Action(Strict):
     command: Literal["stop", "run", "schedule", "credential"]
+    description: str | None = Field(default=None, min_length=10, max_length=4000)
     interval: Literal[0, 1, 24, 168] = 0
     key: SecretStr = SecretStr("")
 
@@ -101,6 +103,7 @@ def public(row, state, details=False):
             }
         )
         result["description"] = config["description"]
+        result["test_instructions"] = config.get("test_instructions", "")
         result["baseline"] = state["baseline"]
         result["prior_answers"] = state["prior_answers"]
         result["has_key"] = bool(config["key"])
@@ -264,9 +267,21 @@ def action(request: Request, uid: str, options: Action):
     elif phase in autopilot.STAGES:
         raise HTTPException(409, "This run is active. Wait for completion or stop it first.")
     elif options.command == "run":
-        if not vault.targets(engine, user):
+        targets = vault.targets(engine, user)
+        if not targets:
             raise HTTPException(409, "Connect a provider first.")
         phase, state = restart(state)
+        if options.description is not None and options.description != config["description"]:
+            description = options.description.strip()
+            studio.safe(request, description, targets)
+            if len(description) < 10 or studio.contains_secret(description, targets, config["key"]):
+                raise HTTPException(422, "Describe the app without including credentials.")
+            config["description"] = description
+            # Keep the exact inputs and archived reports. The old verdicts and generated
+            # expectations used different requirements and cannot be compared directly.
+            state.update(plan=None, baseline={}, prior_answers={})
+            state["cases"] = [{**c, "expected": ""} for c in state["cases"]]
+            phase = "planning"
         due = db.now()
     elif options.command == "credential":
         key = credential(options.key)

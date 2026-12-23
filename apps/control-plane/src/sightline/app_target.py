@@ -136,7 +136,9 @@ async def request_answer(config, prompt, uid, user, production):
     if config["model"]:
         payload["model"] = config["model"]
     async with (
-        httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=18) as client,
+        httpx.AsyncClient(
+            trust_env=False, follow_redirects=False, timeout=httpx.Timeout(85, connect=8)
+        ) as client,
         client.stream(
             "POST", url, headers=headers, json=payload, extensions={"sni_hostname": host}
         ) as res,
@@ -153,8 +155,8 @@ async def request_answer(config, prompt, uid, user, production):
         answer = extract(json.loads(raw, object_pairs_hook=unique), config["path"])
         if not isinstance(answer, str) or not answer.strip():
             raise TargetError("No answer found. Check the JSON response field.")
-        if len(answer) > 4000:
-            raise TargetError("Answer exceeded 4,000 characters. It was excluded from grading.")
+        if len(answer) > 12000:
+            raise TargetError("Answer exceeded 12,000 characters. It was excluded from grading.")
         answer.encode("utf8")
         return answer
 
@@ -163,7 +165,8 @@ def invoke(config, prompt, uid, user, production, targets):
     started = time.monotonic()
 
     async def bounded():
-        async with asyncio.timeout(22):
+        # Leave time to persist the result within the worker's 100-second lease.
+        async with asyncio.timeout(88):
             return await request_answer(config, prompt, uid, user, production)
 
     try:

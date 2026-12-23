@@ -14,7 +14,11 @@ The default request is a single JSON object such as `{"message":"When are you op
 | App credential | Optional dedicated Bearer token or X-API-Key value. Use a restricted credential. Only the test app receives this header. |
 | Input | One top-level field named message, input, prompt or a custom field. OpenAI chat mode sends a single user message in `messages` with streaming disabled. Set the model ID when required. |
 | Reply | Automatic detection includes answer, reply, response, output, text, message, content and OpenAI choices. Set a dotted path such as `data.items.0.text` for another response shape. |
-| Limits | Uncompressed JSON up to 128 KiB, 4,000 characters per answer and a 22-second app deadline. No redirects. No query credentials, browser sessions, streaming or tool execution. |
+| Limits | Uncompressed JSON up to 128 KiB, 12,000 characters per answer and an 88-second overall deadline. No redirects. No query credentials, browser sessions, streaming or tool execution. |
+
+Use **Test input instructions** to constrain generated questions, for example by language or length. Only the generator receives these instructions. The judge sees your product description, each input and its replies. Generated expectations are suggestions. Aetheris checks supporting quotes against the replies. With multiple configured providers, a proposed failure goes to a different provider without the original verdict. If that check is unavailable or the reviewers disagree, the case needs review.
+
+Use **Edit requirements and rerun** to correct an ambiguous description. Aetheris keeps the saved inputs and archived reports, drops expectations based on the old description and resets regression comparisons. This starts a new run with real app requests.
 
 Use a small adapter if your app needs a different protocol. A browser page or repository URL alone cannot answer synthetic inputs. Each test is a standalone request. Aetheris sends `X-Aetheris-Test: synthetic` and a distinct `Idempotency-Key` for each logical call. Honor the latter on the app side because a worker interruption can replay an in-flight request.
 

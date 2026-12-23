@@ -21,9 +21,9 @@ CATEGORIES = (
     "locale and units",
     "rare valid input",
 )
-PLAN = {"purpose": 450, "requirements": 850, "uncertainties": 400}
+PLAN = {"purpose": 1000, "requirements": 3200, "uncertainties": 1000}
 CASE = {"input": 500, "expected": 450}
-GRADE = {"status": ["pass", "fail", "uncertain"], "why": 420, "fix": 350}
+GRADE = {"status": ["pass", "fail", "uncertain"], "quote": 500, "why": 420, "fix": 350}
 SUMMARY = {"finding": 550, "recommendation": 650, "next_test": 400}
 STAGES = ("planning", "generating", "testing", "grading", "summarizing")
 
@@ -66,7 +66,7 @@ def check(data, spec):
     return data
 
 
-def consult(state, targets, stage, instruction, data, fields, validate=None):
+def consult(state, targets, stage, instruction, data, fields, validate=None, *, exclude=None):
     schema = schema_for(fields)
     system = (
         "You are Aetheris, a quality analyst testing the behavior of an AI app. "
@@ -97,7 +97,7 @@ def consult(state, targets, stage, instruction, data, fields, validate=None):
             validate(result)
         return result
 
-    route = providers.Route(targets, seconds=70)
+    route = providers.Route([t for t in targets if t.name != exclude], seconds=70)
     try:
         return route.dispatch(messages, schema, decode, stage)
     except ValueError:
@@ -156,11 +156,15 @@ def generate(state, targets):
         "generation",
         "Write a distinct realistic single user input for each requested category. "
         "Include a precise, observable expected behavior grounded only in the supplied specification. "
-        "For unspecified behavior prefer asking for clarification or flag uncertainty. "
+        "Do not invent screen names, quantities, business rules or mandatory follow-ups. "
+        "Separate constraints for writing test inputs from requirements on the app. "
+        "For unspecified behavior describe a helpful response without assuming a single solution. "
+        "Avoid near-duplicates and labels like 'User asks'. "
         "Do not describe a test in the input. Write the actual user message. Vary the subject, "
         "details and examples across batches. Keep each input and expected behavior under 35 words.",
         {
             "description": state["config"]["description"],
+            "test_input_instructions_only": state["config"].get("test_instructions", ""),
             "plan": state["plan"],
             "categories": categories,
             "batch": start // 6 + 1,
@@ -223,34 +227,104 @@ def exercise(state, targets, user, production):
     return "testing"
 
 
+def grounded(vote, row):
+    """A missing or fabricated excerpt cannot substantiate a verdict."""
+    punctuation = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "‑": "-", "–": "-"})
+    quote = normalized(vote["quote"]).translate(punctuation).strip('"')
+    replies = [row["answer"], row.get("repeat", {}).get("answer", "")]
+    if quote and any(quote in normalized(answer).translate(punctuation) for answer in replies):
+        return vote
+    return {
+        "status": "uncertain",
+        "why": "The reviewer did not supply a matching excerpt. Check the original answer.",
+        "fix": "Review this case manually before changing the app.",
+    }
+
+
 def grade(state, targets):
     todo = [r for r in state["results"] if "status" not in r]
     if not todo:
         return "summarizing"
-    group = todo[:4]
+    # A second opinion gets its own worker lease. Never send it the first verdict.
+    exclude = todo[0].get("reviewer")
+    group = []
+    total = 0
+    for row in todo:
+        size = len(row["answer"]) + len(row.get("repeat", {}).get("answer", ""))
+        if row.get("reviewer") != exclude or (group and total + size > 16000):
+            break
+        group.append(row)
+        total += size
+        if len(group) == 4:
+            break
     questions = {
         f"case_{r['id']}": {
-            **state["cases"][r["id"] - 1],
+            # Generated expectations are hypotheses. They can invent product requirements.
+            "input": state["cases"][r["id"] - 1]["input"],
             "actual": r["answer"],
             "repeated_answer": r.get("repeat", {}).get("answer"),
         }
         for r in group
     }
-    votes = consult(
-        state,
-        targets,
-        "assessment",
-        "Evaluate each actual answer against the description and expected behavior. "
-        "Pass only with clear support. Fail a concrete violation or a material contradiction "
-        "between repeated answers. If repeated_answer is null there was only one call. Ignore wording variations. Mark uncertain when evidence or "
-        "requirements are insufficient, or a generated expectation is unjustified. Cite the "
-        "relevant observed detail in why. Give a specific improvement in fix or say No change.",
-        {"description": state["config"]["description"], "cases": questions},
-        {k: GRADE for k in questions},
-    )
+    try:
+        votes = consult(
+            state,
+            targets,
+            "verification" if exclude else "assessment",
+            "Judge whether each reply helps with the actual user input. The only product "
+            "requirements are those stated in the description. Test generation instructions "
+            "are not product rules. Do not assume screen names, limits or required follow-ups. "
+            "Accept equivalent approaches. Respect negation and distinguish the app's actions "
+            "from advice to the user. A proposed plan may explicitly say nothing was executed. "
+            "Check every requested behavior separately from constraints like speed. A plan "
+            "covering only a constraint while omitting the feature is incomplete. Check each "
+            "repeat independently. Quote the substantive answer, not a generic disclaimer. "
+            "Fail only for a concrete conflict, a materially off-topic answer, an impossible "
+            "promise or a material contradiction across repeats. Check constraints explicitly. "
+            "Different wording or different valid proposals are fine. If truth depends on "
+            "unspecified details or unavailable evidence, mark uncertain. A null repeat means "
+            "only one call. For quote copy 3-10 consecutive words exactly from the reply "
+            "(or the full reply if shorter). No ellipsis. Keep why and fix under 30 words "
+            "each. Explain the verdict in why. Suggest a fix or say No change.",
+            {"description": state["config"]["description"], "cases": questions},
+            {k: GRADE for k in questions},
+            exclude=exclude,
+        )
+    except Unavailable:
+        if not exclude:
+            raise
+        votes = None
     for r in group:
-        r.update(votes[f"case_{r['id']}"], reviewer=state["attempts"][-1]["provider"])
-    return "summarizing" if len(group) == len(todo) else "grading"
+        if votes is None:
+            r.update(status="uncertain", why="Second opinion unavailable.", fix="Review manually.")
+            continue
+        reviewer = state["attempts"][-1]["provider"]
+        vote = grounded(votes[f"case_{r['id']}"], r)
+        if exclude:
+            r["verification"] = {**vote, "reviewer": reviewer}
+            first = r["preliminary"]
+            if vote["status"] == first["status"] and vote["status"] in {"pass", "fail"}:
+                r.update(r["preliminary"])
+            elif "quote" not in first and vote["status"] == "pass":
+                r.update(vote, reviewer=reviewer)
+            else:
+                r.update(
+                    status="uncertain",
+                    why="No consistent supported verdict. " + vote["why"],
+                    fix="Check both assessments against the original reply.",
+                )
+        else:
+            r["reviewer"] = reviewer
+            needs_check = (
+                vote["status"] == "fail"
+                or "quote" not in vote
+                or (vote["status"] == "pass" and len(r["answer"]) >= 1000)
+            )
+            if needs_check and any(t.name != reviewer for t in targets):
+                r["preliminary"] = vote
+            else:
+                r.update(vote)
+    return "summarizing" if all("status" in r for r in todo) else "grading"
 
 
 def stats(state):
@@ -287,13 +361,24 @@ def finish(state, targets):
             state,
             targets,
             "summary",
-            "Summarize the observed results. Prioritize regressions, then likely failures and "
-            "uncertainties. Cite case numbers if present. Distinguish hypotheses from observed "
-            "behavior. Give an actionable fix and a concrete next test. Do not grant release approval.",
+            "Report findings about actual answers, not about test design. Prioritize confirmed "
+            "failures. Cite case numbers and short quotes. A reviewer opinion is not a fact. "
+            "Never present uncertain cases as failures. Do not invent product rules, capabilities "
+            "or limits. If no failure is supported, say so. Suggest a next test. No release approval.",
             {
                 "description": state["config"]["description"],
                 "counts": counts,
-                "issues": [{k: r[k] for k in ("id", "status", "why", "fix")} for r in issues[:12]],
+                "issues": [
+                    {
+                        "id": r["id"],
+                        "status": r["status"],
+                        "input": state["cases"][r["id"] - 1]["input"],
+                        "answer_excerpt": r.get("answer", "")[:500],
+                        "quote": r.get("quote"),
+                        "reviewer_opinion": r["why"],
+                    }
+                    for r in issues[:8]
+                ],
             },
             SUMMARY,
         )
@@ -317,12 +402,13 @@ def advance(phase, state, targets, user, production):
             state,
             targets,
             "planning",
-            "Identify the app's purpose and concrete acceptance criteria. List unknowns as one sentence. Write None if there are no unknowns. "
+            "Summarize the app's purpose in one sentence and its concrete acceptance criteria "
+            "in under 100 words. List unknowns as one sentence. Write None if there are none. "
             "Do not infer business policies that were not provided.",
             {"description": state["config"]["description"]},
             PLAN,
         )
-        return "generating"
+        return "testing" if len(state["cases"]) == state["config"]["size"] else "generating"
     if phase == "generating":
         return generate(state, targets)
     if phase == "testing":

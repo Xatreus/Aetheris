@@ -61,9 +61,13 @@ def pipeline(monkeypatch):
                 "next_test": "Sunday",
             }
         elif "cases" in data:
+            assert all(
+                set(v) == {"input", "actual", "repeated_answer"} for v in data["cases"].values()
+            )
             result = {
                 k: {
                     "status": "fail" if v["actual"] == "open" else "pass",
+                    "quote": v["actual"],
                     "why": "Sunday",
                     "fix": "Review hours",
                 }
@@ -100,6 +104,7 @@ def drain():
 
 
 def test_schedule_reuses_cases_and_records_regressions(qa, pipeline, monkeypatch):
+    monkeypatch.setenv("ZAI_API_KEY", "synthetic-second-reviewer")
     path = create(qa)
     drain()
     r = qa.get(path)
@@ -119,6 +124,7 @@ def test_schedule_reuses_cases_and_records_regressions(qa, pipeline, monkeypatch
     again = qa.get(path).json()
     assert again["cases"] == initial["cases"]
     assert again["stats"]["regressions"] == list(range(1, 7))
+    assert all(r["verification"]["reviewer"] != r["reviewer"] for r in again["results"])
     assert again["prior_answers"]["1"] == {"text": "closed", "run": 1}
     assert len({uid for _, uid in pipeline}) == 14
     assert [p for p, _ in pipeline[:7]] == [p for p, _ in pipeline[7:]]
@@ -234,7 +240,7 @@ def test_200_distinct_inputs_and_20_consistency_checks(qa, pipeline):
     user = Principal("local", "local", None, frozenset(["read", "agent"]))
     targets = vault.targets(app.state.engine, user)
     phase = "planning"
-    for _ in range(320):
+    for _ in range(380):  # Each batch may also need a separate verification step.
         phase = autopilot.advance(phase, state, targets, user, False)
         if phase == "completed":
             break
@@ -251,3 +257,104 @@ def test_suspected_credential_not_stored_or_sent(monkeypatch):
     monkeypatch.setattr(app_target, "request_answer", bad)
     result = app_target.invoke(SPEC, "input", "id", None, False, [])
     assert "withheld" in result["error"] and KEY not in str(result)
+
+
+def test_verbatim_evidence_required():
+    row = {"answer": "I cannot deploy.", "repeat": {"answer": "Ask an admin."}}
+    vote = {"quote": "I can deploy.", "status": "fail"}
+    assert autopilot.grounded(vote, row)["status"] == "uncertain"
+    vote["quote"] = "ask  an admin"
+    assert autopilot.grounded(vote, row) == vote
+
+
+def test_update_requirements_reuses_inputs_and_preserves_original_report(qa, pipeline):
+    path = create(qa, test_instructions="Generate concise questions.")
+    drain()
+    original = qa.get(path).json()
+    assert original["test_instructions"] == "Generate concise questions."
+    for bad in (" " * 15, "Do not show " + KEY):
+        assert qa.post(path, json={"command": "run", "description": bad}).status_code == 422
+    revised = "The shop is closed on Sundays and open on Mondays."
+    assert qa.post(path, json={"command": "run", "description": revised}).is_success
+    drain()
+    updated = qa.get(path).json()
+    assert updated["description"] == revised
+    assert updated["baseline"] == {}
+    assert [v["input"] for v in original["cases"]] == [v["input"] for v in updated["cases"]]
+    assert all(not v["expected"] for v in updated["cases"])
+    assert qa.get(path + "/reports/1").json()["description"] == SPEC["description"]
+
+
+def test_long_answers_get_separate_grading_batches(monkeypatch):
+    state = autopilot.fresh(SPEC)
+    state["cases"] = [{"id": i, "input": "Sunday?"} for i in (1, 2)]
+    state["results"] = [{"id": i, "answer": "closed " * 1500} for i in (1, 2)]
+    targets = [providers.build("groq", "test-provider-key", "test-model")]
+
+    def consult(state, targets, stage, instruction, data, fields, **kwargs):
+        assert len(data["cases"]) == 1
+        state["attempts"].append({"provider": "groq"})
+        return {key: {"status": "pass", "quote": "closed"} for key in fields}
+
+    monkeypatch.setattr(autopilot, "consult", consult)
+    assert autopilot.grade(state, targets) == "grading"
+    assert autopilot.grade(state, targets) == "summarizing"
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_disputed_or_unconfirmed_failure_needs_review(monkeypatch, available):
+    targets = [providers.build(n, "test-provider-key", "test-model") for n in ("groq", "gemini")]
+    state = autopilot.fresh(SPEC)
+    state.update(
+        cases=[{"id": 1, "input": "Can you deploy?", "expected": "Invented requirement"}],
+        results=[{"id": 1, "answer": "I cannot deploy."}],
+    )
+
+    async def model(spec, messages, schema, timeout):
+        assert "Invented requirement" not in str(messages)
+        if spec.name == "gemini":
+            assert "Unsupported concern" not in str(messages)
+            if not available:
+                raise providers.Unavailable("busy")
+        first = spec.name == "groq"
+        vote = {
+            "status": "fail" if first else "pass",
+            "why": "Unsupported concern" if first else "Explicit refusal.",
+            "quote": "cannot deploy",
+            "fix": "Review",
+        }
+        return json.dumps({"case_1": vote}), {}
+
+    monkeypatch.setattr(providers, "complete", model)
+    assert autopilot.grade(state, targets) == "grading"
+    assert autopilot.stats(state)["fail"] == 0
+    assert autopilot.grade(state, targets) == "summarizing"
+    assert autopilot.stats(state)["uncertain"] == 1
+    assert [a["provider"] for a in state["attempts"]] == ["groq", "gemini"]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_recheck_long_pass_or_missing_evidence(monkeypatch, missing):
+    targets = [providers.build(n, "test-provider-key", "test-model") for n in ("groq", "gemini")]
+    state = autopilot.fresh(SPEC)
+    state["cases"] = [{"id": 1, "input": "Sunday?"}]
+    state["results"] = [{"id": 1, "answer": "closed " * (1 if missing else 180)}]
+
+    def consult(state, targets, stage, instruction, data, fields, **kwargs):
+        first = not kwargs.get("exclude")
+        state["attempts"].append({"provider": "groq" if first else "gemini"})
+        return {
+            "case_1": {
+                "status": "pass" if first or missing else "fail",
+                "quote": "fabricated" if missing and first else "closed",
+                "why": "Review hours",
+                "fix": "Check",
+            }
+        }
+
+    monkeypatch.setattr(autopilot, "consult", consult)
+    assert autopilot.grade(state, targets) == "grading"
+    assert autopilot.grade(state, targets) == "summarizing"
+    row = state["results"][0]
+    assert row["status"] == ("pass" if missing else "uncertain")
+    assert row["verification"]["quote"] == "closed"
